@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plate with fork & knife, on the 108dp adaptive-icon canvas (safe zone 66dp centered). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- plate -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,32a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+    <path
+        android:fillColor="#2E7D5B"
+        android:pathData="M54,40a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,44a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z" />
+    <!-- fork -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,32h2v9h1.5v-9h2v9h1.5v-9h2v11c0,2 -1.5,3.5 -3,4v28h-3v-28c-1.5,-0.5 -3,-2 -3,-4z" />
+    <!-- knife -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M84,32c-3,2 -5,7 -5,14v6h3v24h3v-44z" />
+</vector>
