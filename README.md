@@ -8,31 +8,40 @@ OpenAI for estimation, and only when an API key is set.
 
 ## Features
 
-- **Diary (calendar)**: Day / Week / Month / Year views; swipe between periods. Meals are the events.
-  - Day view: a gradient hero card with activity rings (calories, protein, meals) and **daily quests**.
-  - Backfill past days, or plan future meals ("Planned" meals aren't counted until marked eaten).
-  - Days are colored: ⭐ on goal, under maintenance, over maintenance, very low.
-  - **Snap a meal** opens the camera straight away; the pencil adds a meal without a photo.
+Five tabs: **Gallery · Training · Calendar (home, the big middle button) · Weight · Progress**.
+
+- **Calendar (home)**: Day / Week / Month / Year views; swipe between periods.
+  - Day view: a gradient hero card with activity rings (calories, protein, meals), then the day as one
+    **hour-by-hour timeline** of meals and workouts (with a "now" line on today).
+  - **Meal** and **Training** buttons add to the selected day. Backfill past days or plan ahead
+    ("Planned" meals aren't counted until marked eaten).
+  - Days are colored: ⭐ on goal, under maintenance, over maintenance, very low; 💪 marks training days.
 - **Meal entry**: photo, description, weight in grams, date and time. **Estimate with AI** fills in name, kcal,
   protein, carbs and fat; or just save and a background job asks the AI when there's internet.
-- **Gallery**: every food photo with kcal and macros printed on it.
+- **Gallery**: every food photo with kcal and macros printed on it; **Snap a meal** opens the camera.
+- **Training**: workout type (chips or her own), date/time, duration, **calories burned from her watch**,
+  optional photo, notes. The tab shows this week's burn, training days, totals and the workout list.
+  Workout calories are added to that day's budget (Settings switch "Eat back workout calories", on by default).
 - **Weight**: weigh-ins with a tap stepper, a goal weight with a progress ring, a journey chart
   (scale vs. what the calories predict vs. goal), a scale-vs-calories insight, and history with changes.
-- **Trophies**: level and XP, fat burned, streaks, a 14-day deficit chart, and 23 badges with progress rings.
-- **Game layer**: XP for logging, photos, quests, fully logged days, goal days, streaks and weigh-ins;
-  levels with titles; a "+XP" pop-up; confetti when a level or badge is unlocked.
-  All XP is *derived* from the diary (nothing stored), so editing a past day re-scores it fairly.
+- **Progress**: fat burned, streaks, workouts, a 14-day deficit chart, week/month summaries and badges
+  (confetti when one unlocks).
+- **AI usage & cost** (Settings): this month's spend computed from the exact token counts OpenAI returns,
+  cost per meal, last month and all-time, and a **monthly spending limit**: once reached, AI estimates
+  pause until next month. Prices are built in per model (list prices, may change) and can be edited.
 - **Notifications**: every ½ kg of fat burned, every kg down on the scale, goal weight reached, goal streaks,
   a morning summary of yesterday, an evening log reminder, and a weekly weigh-in nudge.
-- **Backup / Restore** of meals, photos, weigh-ins and goal weight to a single `.zip` (Settings).
+- **Backup / Restore** of meals, workouts, photos, weigh-ins and goal weight to a single `.zip` (Settings).
 
 ### Rules that keep it healthy
 
 - 1 kg of fat = **7,700 kcal** (a constant, `KCAL_PER_KG`).
 - Only *finished* days where every eaten meal has calories count toward progress, so a half-logged day
   never triggers a false celebration.
-- A finished day under **1,200 kcal** (`MIN_HEALTHY_KCAL`) is shown as "Very low". It is never a goal day,
-  earns no goal XP, and breaks streaks. The game rewards consistency, not starving.
+- A finished day under **1,200 kcal** (`MIN_HEALTHY_KCAL`) is shown as "Very low". It is never a goal day
+  and breaks streaks (judged on food eaten, regardless of workouts).
+- With workouts counted, a day's budget = target + calories burned, and deficit = maintenance + burned − eaten.
+  So maintenance should be her **non-exercise** level, or the workouts are counted twice. The game rewards consistency, not starving.
 
 ## Setup on her phone (Samsung S22+)
 
@@ -42,7 +51,8 @@ OpenAI for estimation, and only when an API key is set.
 4. **Settings → AI**: paste an OpenAI API key.
    - A ChatGPT Plus or Pro subscription does **not** include API access. Create a key at
      <https://platform.openai.com/api-keys> and add a few dollars of credit under Billing.
-     A small vision model costs roughly a cent or less per photo.
+     A small vision model costs roughly a cent or less per photo. Set a monthly limit under
+     **Settings → AI usage & cost**.
 5. **Settings → Goals**: set maintenance calories (there's a calculator) and the daily deficit goal.
 
 ## Updating her app (keeps all her data)
@@ -72,8 +82,8 @@ manager or a private cloud folder.
 
 ### Changing the database
 
-If you change `Meal` or `WeightEntry` (add a column etc.), bump the `version` in `AppDatabase` and add
-a Room `Migration` (see `MIGRATION_1_2`, which added the weights table in 1.1.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
+If you change `Meal`, `WeightEntry` or `Training` (add a column etc.), bump the `version` in `AppDatabase` and add
+a Room `Migration` (see `MIGRATION_1_2` for weights in 1.1.0, `MIGRATION_2_3` for trainings in 1.2.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
 exported to `app/schemas/` so migrations can be tested.
 
 ## Development
@@ -99,11 +109,11 @@ The Nunito font is under the SIL Open Font License (`licenses/Nunito-OFL.txt`).
 
 ```
 app/src/main/java/com/shmallo/fooddiary/
-  data/       Meal entity, Room DB, settings
-  ai/         OpenAI client (Chat Completions with image input, JSON output)
-  stats/      daily totals, deficit, streaks; Game.kt = XP, levels, quests, badges
+  data/       Meal, WeightEntry, Training entities, Room DB, settings
+  ai/         OpenAI client (Chat Completions with image input, JSON output); AiUsage = cost + monthly limit
+  stats/      daily totals, budget, deficit, streaks; Game.kt = badges, weight stats
   notify/     notifications + background workers (AI analysis, morning/evening)
   backup/     zip export/import
-  ui/         UiKit (cards, rings, confetti...), diary (day/week/month/year), meal editor,
-              gallery, weight, trophies, settings
+  ui/         UiKit (cards, rings, confetti...), calendar (day timeline/week/month/year), meal editor,
+              gallery, training, weight, progress, settings
 ```

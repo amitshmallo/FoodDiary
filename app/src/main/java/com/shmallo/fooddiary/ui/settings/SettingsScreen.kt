@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -84,7 +86,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
-            backupMsg = runCatching { "Saved backup with ${Backup.export(ctx, uri)} meals." }.getOrElse { "Backup failed: ${it.message}" }
+            backupMsg = runCatching { "Saved backup with ${Backup.export(ctx, uri)} meals, plus weights and trainings." }.getOrElse { "Backup failed: ${it.message}" }
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pendingImport = uri }
@@ -149,6 +151,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 keyStatus?.let { Text("  $it", style = MaterialTheme.typography.bodySmall) }
             }
 
+            Spacer(Modifier.height(4.dp))
+            Section("AI usage & cost")
+            AiSpendSection(p)
+
             HorizontalDivider()
 
             // ---------------- Goals
@@ -165,6 +171,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "Set your goal weight on the Weight tab.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Eat back workout calories")
+                    Text(
+                        if (p.countWorkouts) "Calories burned in a training are added to that day's budget. Set maintenance to your non-exercise level."
+                        else "Workouts are logged but don't change your daily budget.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = p.countWorkouts, onCheckedChange = { v -> settings.update { it.copy(countWorkouts = v) } })
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Count progress from", Modifier.weight(1f))
                 AssistChip(onClick = { showStart = true }, label = { Text(p.startDate.format(dayTitle)) })

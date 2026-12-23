@@ -70,7 +70,6 @@ import com.shmallo.fooddiary.stats.GameState
 import com.shmallo.fooddiary.stats.KCAL_PER_KG
 import com.shmallo.fooddiary.stats.Stats
 import com.shmallo.fooddiary.stats.WeightStats
-import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.ui.ActivityRings
 import com.shmallo.fooddiary.ui.GameCard
 import com.shmallo.fooddiary.ui.GameHeader
@@ -97,7 +96,7 @@ import kotlin.math.roundToInt
 private fun String.kgOrNull(): Double? = replace(',', '.').trim().toDoubleOrNull()?.takeIf { it in 20.0..400.0 }
 
 @Composable
-fun WeightScreen(onTrophies: () -> Unit, onSettings: () -> Unit) {
+fun WeightScreen(onSettings: () -> Unit) {
     val game by Graph.game.collectAsStateWithLifecycle()
     val w = game.weight
     val today = LocalDate.now()
@@ -116,7 +115,7 @@ fun WeightScreen(onTrophies: () -> Unit, onSettings: () -> Unit) {
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            GameHeader("Weight", onTrophies, onSettings)
+            GameHeader("Weight", onSettings)
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -125,7 +124,7 @@ fun WeightScreen(onTrophies: () -> Unit, onSettings: () -> Unit) {
                 item {
                     val weighedToday = w.latest?.epochDay == today.toEpochDay()
                     GradientButton(
-                        if (weighedToday) "Update today's weigh-in" else "Log today's weight (+${Xp.WEIGH_IN} XP)",
+                        if (weighedToday) "Update today's weigh-in" else "Log today's weight",
                         onClick = { openNew() }, leading = "⚖️", modifier = Modifier.fillMaxWidth(),
                         brush = if (weighedToday) Brand.ocean else Brand.hero,
                     )
@@ -190,7 +189,7 @@ private fun WeightHero(w: WeightStats, onGoal: () -> Unit) {
             Text("⚖️", fontSize = 44.sp)
             Text("Start your journey", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Log your first weigh-in to unlock your progress chart, scale milestones and +${Xp.WEIGH_IN} XP.",
+                "Log your first weigh-in to unlock your progress chart and scale milestones.",
                 style = MaterialTheme.typography.bodyMedium, color = subtle(),
             )
             Spacer(Modifier.height(10.dp))

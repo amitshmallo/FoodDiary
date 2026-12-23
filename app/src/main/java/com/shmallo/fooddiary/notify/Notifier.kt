@@ -16,7 +16,6 @@ import com.shmallo.fooddiary.MainActivity
 import com.shmallo.fooddiary.R
 import com.shmallo.fooddiary.stats.KCAL_PER_KG
 import com.shmallo.fooddiary.stats.MIN_HEALTHY_KCAL
-import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.stats.Stats
 import com.shmallo.fooddiary.util.kcal
 import java.time.LocalDate
@@ -65,7 +64,7 @@ object Notifier {
     suspend fun checkMilestones(ctx: Context) {
         val settings = Graph.settings
         val p = settings.value
-        val totals = Stats.dayTotals(Graph.db.meals().all())
+        val totals = Stats.dayTotals(Graph.db.meals().all(), Graph.db.trainings().all())
         val today = LocalDate.now()
         val sum = Stats.summarize(totals, p, p.startDate, today)
 
@@ -131,7 +130,7 @@ object Notifier {
         val last = Graph.db.weights().all().lastOrNull()
         val due = if (last == null) p.goalWeight != null else today.toEpochDay() - last.epochDay >= 7
         if (!due) return
-        show(ctx, 4100, "⚖️ Weekly weigh-in", "Step on the scale this morning (before breakfast) and log it for +${Xp.WEIGH_IN} XP.", CH_REMINDERS)
+        show(ctx, 4100, "⚖️ Weekly weigh-in", "Step on the scale this morning (before breakfast) and log it on the Weight tab.", CH_REMINDERS)
         Graph.settings.update { it.copy(lastWeighReminderDay = today.toEpochDay()) }
     }
 
@@ -144,7 +143,7 @@ object Notifier {
         if (p.lastSummaryDay == today.toEpochDay()) return
         Graph.settings.update { it.copy(lastSummaryDay = today.toEpochDay()) }
         val y = today.minusDays(1)
-        val t = Stats.dayTotals(Graph.db.meals().all())[y] ?: return
+        val t = Stats.dayTotals(Graph.db.meals().all(), Graph.db.trainings().all())[y] ?: return
         if (!t.complete) return
         val d = Stats.deficit(t, p)
         val (title, text) = when {
@@ -165,7 +164,7 @@ object Notifier {
     suspend fun eveningReminder(ctx: Context) {
         val p = Graph.settings.value
         if (!p.reminders) return
-        val t = Stats.dayTotals(Graph.db.meals().all())[LocalDate.now()]
+        val t = Stats.dayTotals(Graph.db.meals().all(), Graph.db.trainings().all())[LocalDate.now()]
         if (t == null || t.meals == 0) {
             show(ctx, 4000, "🍴 Log today's meals", "Nothing logged for today yet. Snap a photo or add it from memory.", CH_REMINDERS)
         } else if (t.unknown > 0) {

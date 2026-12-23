@@ -55,6 +55,7 @@ Reply with JSON only, exactly these keys:
     ): Nutrition = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) throw AiException("Add your OpenAI API key in Settings first.")
         if (photo == null && description.isBlank()) throw AiException("Add a photo or a description first.")
+        AiUsage.checkBudget()
 
         val text = buildString {
             append("Description: ").append(description.ifBlank { "(none, use the photo)" }).append('\n')
@@ -82,6 +83,7 @@ Reply with JSON only, exactly these keys:
             .put("response_format", JSONObject().put("type", "json_object"))
 
         val json = post("$BASE/chat/completions", apiKey, body)
+        AiUsage.record(json, body.getString("model")) // billed even if the answer below is unusable
         val msg = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
             ?: throw AiException("Unexpected reply from OpenAI.")
         val raw = msg.optString("content").ifBlank {
@@ -90,7 +92,7 @@ Reply with JSON only, exactly these keys:
         parse(raw)
     }
 
-    /** Returns null if the key works, otherwise a readable error. */
+    /** Returns null if the key works, otherwise a readable error. (Listing models is free.) */
     suspend fun testKey(apiKey: String): String? = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder().url("$BASE/models").header("Authorization", "Bearer ${apiKey.trim()}").build()

@@ -10,17 +10,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -89,8 +89,9 @@ private fun title(mode: CalMode, d: LocalDate): Pair<String, String?> {
 @Composable
 fun CalendarScreen(
     onOpenMeal: (Long) -> Unit,
-    onNewMeal: (LocalDate, Boolean) -> Unit,
-    onTrophies: () -> Unit,
+    onNewMeal: (LocalDate) -> Unit,
+    onOpenTraining: (Long) -> Unit,
+    onNewTraining: (LocalDate) -> Unit,
     onSettings: () -> Unit,
 ) {
     var modeIdx by rememberSaveable { mutableIntStateOf(0) }
@@ -102,6 +103,9 @@ fun CalendarScreen(
     val game by Graph.game.collectAsStateWithLifecycle()
     val meals = remember(game.meals, start, endEx) {
         game.meals.filter { !it.date.isBefore(start) && it.date.isBefore(endEx) }
+    }
+    val trainings = remember(game.trainings, start, endEx) {
+        game.trainings.filter { !it.date.isBefore(start) && it.date.isBefore(endEx) }
     }
 
     val scope = rememberCoroutineScope()
@@ -122,22 +126,28 @@ fun CalendarScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButtonPosition = FabPosition.Center,
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SmallFloatingActionButton(
-                    onClick = { onNewMeal(addDate, false) },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ) { Icon(Icons.Default.Edit, "Add without photo", tint = MaterialTheme.colorScheme.primary) }
+            val future = addDate.isAfter(LocalDate.now())
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GradientButton(
-                    if (addDate.isAfter(LocalDate.now())) "Plan a meal" else "Snap a meal",
-                    onClick = { onNewMeal(addDate, !addDate.isAfter(LocalDate.now())) },
-                    leading = if (addDate.isAfter(LocalDate.now())) "📅" else "📸",
+                    if (future) "Plan meal" else "Meal",
+                    onClick = { onNewMeal(addDate) },
+                    leading = "🍽️",
+                    modifier = Modifier.widthIn(min = 150.dp),
+                )
+                GradientButton(
+                    "Training",
+                    onClick = { onNewTraining(addDate) },
+                    leading = "💪",
+                    brush = Brand.ocean,
+                    modifier = Modifier.widthIn(min = 150.dp),
                 )
             }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            GameHeader("Diary", onTrophies, onSettings)
+            GameHeader("Food Diary", onSettings)
             ModeTabs(modeIdx) { modeIdx = it }
             val (t1, t2) = title(mode, date)
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +180,7 @@ fun CalendarScreen(
                 },
             ) {
                 when (mode) {
-                    CalMode.DAY -> DayView(date, meals, game, onOpenMeal, markEaten)
+                    CalMode.DAY -> DayView(date, meals, trainings, game, onOpenMeal, onOpenTraining, markEaten)
                     CalMode.WEEK -> WeekView(start, meals, game) { goTo(CalMode.DAY, it) }
                     CalMode.MONTH -> MonthView(start, game) { goTo(CalMode.DAY, it) }
                     CalMode.YEAR -> YearView(start, game) { goTo(CalMode.MONTH, it) }

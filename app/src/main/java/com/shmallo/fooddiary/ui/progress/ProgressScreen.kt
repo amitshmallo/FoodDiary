@@ -39,12 +39,10 @@ import com.shmallo.fooddiary.stats.GameState
 import com.shmallo.fooddiary.stats.KCAL_PER_KG
 import com.shmallo.fooddiary.stats.MIN_HEALTHY_KCAL
 import com.shmallo.fooddiary.stats.Stats
-import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.ui.CountUpText
 import com.shmallo.fooddiary.ui.GameCard
 import com.shmallo.fooddiary.ui.GameHeader
 import com.shmallo.fooddiary.ui.GradientBar
-import com.shmallo.fooddiary.ui.LevelAvatar
 import com.shmallo.fooddiary.ui.Medallion
 import com.shmallo.fooddiary.ui.PeriodSummaryCard
 import com.shmallo.fooddiary.ui.Pill
@@ -60,26 +58,32 @@ import kotlin.math.abs
 import kotlin.math.max
 
 @Composable
-fun ProgressScreen(onTrophies: () -> Unit, onSettings: () -> Unit) {
+fun ProgressScreen(onSettings: () -> Unit) {
     val game by Graph.game.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val unlocked = game.badges.count { it.unlocked }
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            GameHeader("Trophies", onTrophies, onSettings)
+            GameHeader("Progress", onSettings, subtitle = "🏅 $unlocked of ${game.badges.size} badges")
             LazyColumn(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item { LevelCard(game) }
-                item { XpRulesCard() }
                 item { FatCard(game) }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Tile("🔥", game.streak.toString(), "day streak", Modifier.weight(1f))
                         Tile("🏆", game.bestStreak.toString(), "best streak", Modifier.weight(1f))
                         Tile("⭐", game.summary.daysOnGoal.toString(), "goal days", Modifier.weight(1f))
+                    }
+                }
+                item {
+                    val workouts = game.trainings.filter { !it.date.isAfter(today) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tile("💪", workouts.size.toString(), "workouts", Modifier.weight(1f))
+                        Tile("🏃", workouts.sumOf { it.caloriesBurned ?: 0.0 }.kcal(), "kcal trained", Modifier.weight(1f))
+                        Tile("⚖️", game.weight.entries.size.toString(), "weigh-ins", Modifier.weight(1f))
                     }
                 }
                 item { DeficitChart(game, today) }
@@ -101,66 +105,6 @@ fun ProgressScreen(onTrophies: () -> Unit, onSettings: () -> Unit) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LevelCard(game: GameState) {
-    val l = game.level
-    GameCard(Modifier.fillMaxWidth(), brush = Brand.hero, padding = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LevelAvatar(l, 76.dp)
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text("LEVEL ${l.number}", style = MaterialTheme.typography.labelLarge, color = subtle())
-                Text(l.title, style = MaterialTheme.typography.headlineSmall)
-                CountUpText(game.xp, MaterialTheme.typography.titleMedium, suffix = " XP total")
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        GradientBar(l.fraction, height = 14.dp, track = Color.White.copy(alpha = 0.2f))
-        Spacer(Modifier.height(6.dp))
-        Row {
-            Text("${l.xpIntoLevel} / ${l.xpForLevel} XP", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("${l.xpForLevel - l.xpIntoLevel} XP to Level ${l.number + 1}", style = MaterialTheme.typography.labelLarge, color = subtle())
-        }
-        if (game.xpToday > 0) {
-            Spacer(Modifier.height(10.dp))
-            Pill("✨ +${game.xpToday} XP earned today", Brand.xp, textColor = Color(0xFF4A2A00))
-        }
-    }
-}
-
-@Composable
-private fun XpRulesCard() {
-    var open by remember { mutableStateOf(false) }
-    GameCard(Modifier.fillMaxWidth().animateContentSize(), onClick = { open = !open }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("💡 How to earn XP", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(if (open) "▲" else "▼", color = subtle())
-        }
-        if (open) {
-            Spacer(Modifier.height(8.dp))
-            listOf(
-                "🍽️ Log a meal" to "+${Xp.MEAL}",
-                "📸 …with a photo" to "+${Xp.PHOTO}",
-                "✅ Each daily quest" to "+${Xp.QUEST}",
-                "📒 Fully log a day" to "+${Xp.COMPLETE_DAY}",
-                "⭐ Healthy goal day" to "+${Xp.GOAL_DAY}",
-                "🔥 Streak bonus per day" to "up to +${Xp.STREAK_STEP * 10}",
-                "⚖️ Weigh-in" to "+${Xp.WEIGH_IN}",
-            ).forEach { (what, xp) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Text(what, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text(xp, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Days under ${MIN_HEALTHY_KCAL.kcal()} kcal never count as goal days. Eating too little isn't a win.",
-                style = MaterialTheme.typography.bodySmall, color = subtle(),
-            )
         }
     }
 }

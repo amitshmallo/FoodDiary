@@ -26,8 +26,23 @@ data class Prefs(
     val scaleKgNotified: Int = 0,
     val goalReachedNotified: Boolean = false,
     val lastWeighReminderDay: Long = 0,
-    val seenLevel: Int = 1,
+    /** Add workout calories (from her watch) to the day's budget. */
+    val countWorkouts: Boolean = true,
     val seenBadges: Set<String> = emptySet(),
+    // ---- AI spending (USD). Monthly counters reset when the month changes.
+    /** 0 = no limit */
+    val monthlyLimitUsd: Double = 0.0,
+    /** Her own price per 1M tokens; 0 = use the built-in price for the model. */
+    val priceInPerM: Double = 0.0,
+    val priceOutPerM: Double = 0.0,
+    /** "yyyy-MM" the month counters belong to */
+    val usageMonth: String = "",
+    val monthCostUsd: Double = 0.0,
+    val monthCalls: Int = 0,
+    val monthInTokens: Long = 0,
+    val monthOutTokens: Long = 0,
+    val lastMonthCostUsd: Double = 0.0,
+    val totalCostUsd: Double = 0.0,
 ) {
     val target: Int get() = tdee - goalDeficit
     val startDate: LocalDate get() = LocalDate.ofEpochDay(startEpochDay)
@@ -73,10 +88,23 @@ class Settings(context: Context) {
             scaleKgNotified = sp.getInt("scaleKgNotified", 0),
             goalReachedNotified = sp.getBoolean("goalReachedNotified", false),
             lastWeighReminderDay = sp.getLong("lastWeighReminderDay", 0),
-            seenLevel = sp.getInt("seenLevel", 1),
+            countWorkouts = sp.getBoolean("countWorkouts", true),
             seenBadges = sp.getStringSet("seenBadges", emptySet())?.toSet() ?: emptySet(),
+            monthlyLimitUsd = dbl("monthlyLimitUsd"),
+            priceInPerM = dbl("priceInPerM"),
+            priceOutPerM = dbl("priceOutPerM"),
+            usageMonth = sp.getString("usageMonth", "") ?: "",
+            monthCostUsd = dbl("monthCostUsd"),
+            monthCalls = sp.getInt("monthCalls", 0),
+            monthInTokens = sp.getLong("monthInTokens", 0),
+            monthOutTokens = sp.getLong("monthOutTokens", 0),
+            lastMonthCostUsd = dbl("lastMonthCostUsd"),
+            totalCostUsd = dbl("totalCostUsd"),
         )
     }
+
+    /** Doubles are stored as strings so money doesn't lose precision. */
+    private fun dbl(key: String): Double = sp.getString(key, null)?.toDoubleOrNull() ?: 0.0
 
     private fun write(p: Prefs) = sp.edit {
         putString("apiKey", p.apiKey)
@@ -92,8 +120,19 @@ class Settings(context: Context) {
         putInt("scaleKgNotified", p.scaleKgNotified)
         putBoolean("goalReachedNotified", p.goalReachedNotified)
         putLong("lastWeighReminderDay", p.lastWeighReminderDay)
-        putInt("seenLevel", p.seenLevel)
+        putBoolean("countWorkouts", p.countWorkouts)
         putStringSet("seenBadges", p.seenBadges)
+        putString("monthlyLimitUsd", p.monthlyLimitUsd.toString())
+        putString("priceInPerM", p.priceInPerM.toString())
+        putString("priceOutPerM", p.priceOutPerM.toString())
+        putString("usageMonth", p.usageMonth)
+        putString("monthCostUsd", p.monthCostUsd.toString())
+        putInt("monthCalls", p.monthCalls)
+        putLong("monthInTokens", p.monthInTokens)
+        putLong("monthOutTokens", p.monthOutTokens)
+        putString("lastMonthCostUsd", p.lastMonthCostUsd.toString())
+        putString("totalCostUsd", p.totalCostUsd.toString())
         remove("kcalPerKg") // now a constant
+        remove("seenLevel") // levels were removed in 1.2.0
     }
 }

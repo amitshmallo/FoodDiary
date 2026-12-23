@@ -77,9 +77,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.stats.Badge
-import com.shmallo.fooddiary.stats.Level
-import com.shmallo.fooddiary.stats.Quest
-import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.ui.theme.Brand
 import java.text.NumberFormat
 import kotlin.math.max
@@ -214,25 +211,7 @@ fun CountUpText(value: Int, style: TextStyle, modifier: Modifier = Modifier, pre
     Text(prefix + NumberFormat.getIntegerInstance().format(anim) + suffix, modifier, style = style, color = color, maxLines = 1)
 }
 
-// ------------------------------------------------------------------ identity: level, streak
-
-@Composable
-fun LevelAvatar(level: Level, size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size)) {
-        Box(
-            Modifier.fillMaxSize().shadow(6.dp, CircleShape, spotColor = Brand.Violet).clip(CircleShape).background(Brand.hero)
-                .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) { Text(level.emoji, fontSize = (size.value * 0.46f).sp) }
-        Box(
-            Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp).size(size * 0.46f).clip(CircleShape).background(Brand.gold)
-                .border(2.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(level.number.toString(), color = Color(0xFF4A2A00), fontWeight = FontWeight.Black, fontSize = (size.value * 0.22f).sp)
-        }
-    }
-}
+// ------------------------------------------------------------------ header & streak
 
 @Composable
 fun StreakChip(streak: Int, modifier: Modifier = Modifier) {
@@ -254,54 +233,26 @@ fun StreakChip(streak: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Top of every tab: level avatar + XP bar (tap → Trophies), streak flame, settings. */
+/** Top of every tab: title (+ optional subtitle), streak flame, settings. */
 @Composable
-fun GameHeader(title: String, onTrophies: () -> Unit, onSettings: () -> Unit) {
+fun GameHeader(title: String, onSettings: () -> Unit, subtitle: String? = null) {
     val g by Graph.game.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        LevelAvatar(g.level, 46.dp, Modifier.clickable(onClick = onTrophies))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f).clickable(onClick = onTrophies)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-            Text(
-                "Lv ${g.level.number} · ${g.level.title}",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            GradientBar(g.level.fraction, Modifier.width(150.dp), height = 6.dp)
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(
+                    subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         StreakChip(g.streak)
         IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
     }
 }
 
-// ------------------------------------------------------------------ quests & badges
-
-@Composable
-fun QuestRow(q: Quest) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val pop by animateFloatAsState(if (q.done) 1f else 0.9f, spring(Spring.DampingRatioHighBouncy), label = "pop")
-        Box(
-            Modifier.size(42.dp).scale(pop).clip(CircleShape)
-                .background(if (q.done) Brand.fresh else SolidColor(MaterialTheme.colorScheme.surfaceVariant)),
-            contentAlignment = Alignment.Center,
-        ) { Text(if (q.done) "✓" else q.emoji, fontSize = if (q.done) 20.sp else 18.sp, color = Color.White, fontWeight = FontWeight.Black) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(q.title, style = MaterialTheme.typography.titleSmall)
-            Text(q.detail, style = MaterialTheme.typography.bodySmall, color = subtle())
-            Spacer(Modifier.height(4.dp))
-            GradientBar(q.progress, height = 6.dp, brush = if (q.done) Brand.fresh else Brand.hero)
-        }
-        Spacer(Modifier.width(10.dp))
-        Pill(
-            "+${Xp.QUEST} XP",
-            if (q.done) Brand.gold else SolidColor(MaterialTheme.colorScheme.surfaceVariant),
-            textColor = if (q.done) Color(0xFF4A2A00) else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+// ------------------------------------------------------------------ badges
 
 @Composable
 fun Medallion(b: Badge, modifier: Modifier = Modifier) {
@@ -384,7 +335,7 @@ fun Confetti(modifier: Modifier = Modifier, key: Any = Unit) {
     }
 }
 
-data class Celebration(val level: Level?, val badges: List<Badge>)
+data class Celebration(val badges: List<Badge>)
 
 @Composable
 fun CelebrationDialog(c: Celebration, onDismiss: () -> Unit) {
@@ -399,18 +350,11 @@ fun CelebrationDialog(c: Celebration, onDismiss: () -> Unit) {
         Box(Modifier.fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
             GameCard(Modifier.padding(28.dp).fillMaxWidth().scale(pop), brush = Brand.hero, padding = 24.dp) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val lvl = c.level
-                    if (lvl != null) {
-                        Text(lvl.emoji, fontSize = 64.sp)
-                        Text("LEVEL UP!", style = MaterialTheme.typography.displaySmall)
-                        Text("Level ${lvl.number} · ${lvl.title}", style = MaterialTheme.typography.titleLarge)
-                    } else {
-                        Text(c.badges.firstOrNull()?.emoji ?: "🏆", fontSize = 64.sp)
-                        Text(
-                            if (c.badges.size == 1) "Badge unlocked!" else "${c.badges.size} badges unlocked!",
-                            style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
-                        )
-                    }
+                    Text(c.badges.firstOrNull()?.emoji ?: "🏆", fontSize = 64.sp)
+                    Text(
+                        if (c.badges.size == 1) "Badge unlocked!" else "${c.badges.size} badges unlocked!",
+                        style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center,
+                    )
                     c.badges.take(6).forEach { b ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.16f)).padding(10.dp),
@@ -424,7 +368,7 @@ fun CelebrationDialog(c: Celebration, onDismiss: () -> Unit) {
                             }
                         }
                     }
-                    if (c.badges.size > 6) Text("+${c.badges.size - 6} more in Trophies", style = MaterialTheme.typography.bodySmall)
+                    if (c.badges.size > 6) Text("+${c.badges.size - 6} more in Progress", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(4.dp))
                     Button(
                         onClick = onDismiss,

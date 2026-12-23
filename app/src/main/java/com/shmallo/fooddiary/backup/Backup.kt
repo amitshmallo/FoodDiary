@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.data.Meal
+import com.shmallo.fooddiary.data.Training
 import com.shmallo.fooddiary.data.WeightEntry
 import com.shmallo.fooddiary.util.Photos
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** Whole-diary backup as one .zip: meals.json + photos/. */
+/** Whole-diary backup as one .zip: meals.json (meals, weights, trainings) + photos/. */
 object Backup {
     suspend fun export(ctx: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         val meals = Graph.db.meals().all()
@@ -25,14 +26,17 @@ object Backup {
         Graph.db.weights().all().forEach {
             weights.put(JSONObject().put("epochDay", it.epochDay).put("kg", it.kg).putOpt("note", it.note))
         }
-        val root = JSONObject().put("version", 2).put("meals", arr).put("weights", weights)
+        val trainings = Graph.db.trainings().all()
+        val tArr = JSONArray()
+        trainings.forEach { tArr.put(trainingJson(it)) }
+        val root = JSONObject().put("version", 3).put("meals", arr).put("weights", weights).put("trainings", tArr)
             .put("goalWeightKg", Graph.settings.value.goalWeightKg)
         ctx.contentResolver.openOutputStream(uri)?.use { os ->
             ZipOutputStream(os).use { zip ->
                 zip.putNextEntry(ZipEntry("meals.json"))
                 zip.write(root.toString().toByteArray())
                 zip.closeEntry()
-                meals.mapNotNull { it.photoPath }.distinct().forEach { name ->
+                (meals.mapNotNull { it.photoPath } + trainings.mapNotNull { it.photoPath }).distinct().forEach { name ->
                     val f = Photos.file(ctx, name)
                     if (f.exists()) {
                         zip.putNextEntry(ZipEntry("photos/$name"))
@@ -72,6 +76,9 @@ object Backup {
             WeightEntry(o.getLong("epochDay"), o.getDouble("kg"), if (o.isNull("note")) null else o.optString("note"))
         }
 
+        val tIn = root.optJSONArray("trainings") ?: JSONArray() // v1/v2 backups have none
+        val trainings = (0 until tIn.length()).map { trainingFrom(tIn.getJSONObject(it)) }
+
         val dao = Graph.db.meals()
         dao.deleteAll()
         Photos.dir(ctx).listFiles()?.forEach { it.delete() }
@@ -79,6 +86,8 @@ object Backup {
         dao.insertAll(meals)
         Graph.db.weights().deleteAll()
         Graph.db.weights().insertAll(weights)
+        Graph.db.trainings().deleteAll()
+        Graph.db.trainings().insertAll(trainings)
         if (root.has("goalWeightKg")) Graph.settings.update { it.copy(goalWeightKg = root.getDouble("goalWeightKg")) }
         tmp.deleteRecursively()
         meals.size
@@ -102,4 +111,18 @@ object Backup {
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
         )
     }
+
+    private fun trainingJson(t: Training) = JSONObject().apply {
+        put("id", t.id); put("timestamp", t.timestamp); put("type", t.type)
+        putOpt("durationMin", t.durationMin); putOpt("caloriesBurned", t.caloriesBurned)
+        putOpt("photoPath", t.photoPath); put("note", t.note); put("createdAt", t.createdAt)
+    }
+
+    private fun trainingFrom(o: JSONObject) = Training(
+        id = o.optLong("id"), timestamp = o.getLong("timestamp"), type = o.optString("type", "Workout"),
+        durationMin = if (o.isNull("durationMin") || !o.has("durationMin")) null else o.getInt("durationMin"),
+        caloriesBurned = if (o.isNull("caloriesBurned") || !o.has("caloriesBurned")) null else o.getDouble("caloriesBurned"),
+        photoPath = if (o.isNull("photoPath") || !o.has("photoPath")) null else o.getString("photoPath"),
+        note = o.optString("note"), createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+    )
 }

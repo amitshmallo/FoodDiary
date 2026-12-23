@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,8 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.ui.GameHeader
-import com.shmallo.fooddiary.ui.Pill
-import com.shmallo.fooddiary.ui.theme.Brand
+import com.shmallo.fooddiary.ui.GradientButton
 import androidx.compose.ui.unit.sp
 import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.util.Photos
@@ -46,14 +49,25 @@ import com.shmallo.fooddiary.util.dayTitle
 import com.shmallo.fooddiary.util.kcal
 
 @Composable
-fun GalleryScreen(onOpenMeal: (Long) -> Unit, onTrophies: () -> Unit, onSettings: () -> Unit) {
+fun GalleryScreen(onOpenMeal: (Long) -> Unit, onNewMeal: (camera: Boolean) -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val meals by remember { Graph.db.meals().withPhotos() }.collectAsStateWithLifecycle(emptyList())
     val byDay = remember(meals) { meals.groupBy { it.date } }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallFloatingActionButton(
+                    onClick = { onNewMeal(false) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) { Icon(Icons.Default.Edit, "Add meal without photo", tint = MaterialTheme.colorScheme.primary) }
+                GradientButton("Snap a meal", onClick = { onNewMeal(true) }, leading = "📸")
+            }
+        },
+    ) { pad ->
       Column(Modifier.padding(pad).fillMaxSize()) {
-        GameHeader("Gallery", onTrophies, onSettings)
+        GameHeader("Gallery", onSettings, subtitle = if (meals.isEmpty()) null else "📸 ${meals.size} photos")
         if (meals.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("📸", fontSize = 56.sp)
@@ -64,13 +78,10 @@ fun GalleryScreen(onOpenMeal: (Long) -> Unit, onTrophies: () -> Unit, onSettings
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "count") {
-                Pill("📸 ${meals.size} photos", Brand.hero, Modifier.padding(start = 4.dp, bottom = 4.dp).wrapContentWidth(Alignment.Start))
-            }
             byDay.forEach { (day, list) ->
                 item(span = { GridItemSpan(maxLineSpan) }, key = "h$day") {
                     Text(

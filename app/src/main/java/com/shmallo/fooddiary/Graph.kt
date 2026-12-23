@@ -27,10 +27,10 @@ object Graph {
     /** For fire-and-forget work that must outlive a screen (e.g. milestone checks). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Everything the UI shows (totals, XP, quests, badges, weight), recomputed whenever data changes. */
+    /** Everything the UI shows (totals, streaks, badges, weight), recomputed whenever data changes. */
     val game: StateFlow<GameState> by lazy {
-        combine(db.meals().allFlow(), db.weights().allFlow(), settings.flow) { meals, weights, prefs ->
-            Game.compute(meals, weights, prefs, LocalDate.now())
+        combine(db.meals().allFlow(), db.weights().allFlow(), db.trainings().allFlow(), settings.flow) { meals, weights, trainings, prefs ->
+            Game.compute(meals, weights, trainings, prefs, LocalDate.now())
         }.flowOn(Dispatchers.Default).stateIn(appScope, SharingStarted.Eagerly, GameState.EMPTY)
     }
 

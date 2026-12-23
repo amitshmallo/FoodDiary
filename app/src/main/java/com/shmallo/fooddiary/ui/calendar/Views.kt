@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +33,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,14 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.data.Meal
+import com.shmallo.fooddiary.data.Training
 import com.shmallo.fooddiary.stats.DayStatus
 import com.shmallo.fooddiary.stats.DayTotal
-import com.shmallo.fooddiary.stats.Game
 import com.shmallo.fooddiary.stats.GameState
 import com.shmallo.fooddiary.stats.MIN_HEALTHY_KCAL
-import com.shmallo.fooddiary.stats.Quest
 import com.shmallo.fooddiary.stats.Stats
-import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.ui.ActivityRings
 import com.shmallo.fooddiary.ui.CountUpText
 import com.shmallo.fooddiary.ui.GameCard
@@ -58,18 +60,19 @@ import com.shmallo.fooddiary.ui.MacroChips
 import com.shmallo.fooddiary.ui.MealThumb
 import com.shmallo.fooddiary.ui.PeriodSummaryCard
 import com.shmallo.fooddiary.ui.Pill
-import com.shmallo.fooddiary.ui.QuestRow
 import com.shmallo.fooddiary.ui.RingSpec
 import com.shmallo.fooddiary.ui.SectionTitle
 import com.shmallo.fooddiary.ui.StatusLegend
 import com.shmallo.fooddiary.ui.StatusPill
 import com.shmallo.fooddiary.ui.subtle
 import com.shmallo.fooddiary.ui.theme.Brand
+import com.shmallo.fooddiary.ui.training.TrainingCard
 import com.shmallo.fooddiary.ui.theme.statusColor
 import com.shmallo.fooddiary.util.firstDayOfWeek
 import com.shmallo.fooddiary.util.kcal
 import com.shmallo.fooddiary.util.timeFmt
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -79,25 +82,93 @@ private val listPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, 
 
 // ================================================================ Day
 
+/** One thing on the day's timeline. */
+private sealed interface DayItem {
+    val time: LocalDateTime
+    val key: String
+    data class M(val m: Meal) : DayItem { override val time: LocalDateTime get() = m.dateTime; override val key get() = "m${m.id}" }
+    data class T(val t: Training) : DayItem { override val time: LocalDateTime get() = t.dateTime; override val key get() = "t${t.id}" }
+    data class Now(override val time: LocalDateTime) : DayItem { override val key get() = "now" }
+}
+
 @Composable
-fun DayView(date: LocalDate, meals: List<Meal>, game: GameState, onOpen: (Long) -> Unit, onMarkEaten: (Meal) -> Unit) {
-    val today = LocalDate.now()
+fun DayView(
+    date: LocalDate,
+    meals: List<Meal>,
+    trainings: List<Training>,
+    game: GameState,
+    onOpen: (Long) -> Unit,
+    onOpenTraining: (Long) -> Unit,
+    onMarkEaten: (Meal) -> Unit,
+) {
     val total = game.totals[date]
+    // meals and workouts together, hour by hour; on today a "now" line splits done from upcoming
+    val timeline = remember(meals, trainings, date) {
+        val list = (meals.map { DayItem.M(it) } + trainings.map { DayItem.T(it) }).sortedBy { it.time }
+        if (date == LocalDate.now() && list.isNotEmpty()) {
+            val now = LocalDateTime.now()
+            val i = list.indexOfFirst { it.time.isAfter(now) }
+            if (i > 0) list.toMutableList<DayItem>().apply { add(i, DayItem.Now(now)) } else list
+        } else list
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { DayHero(date, total, game) }
-        if (date == today) {
-            item { QuestsCard("Daily quests", game.todayQuests, game.xpToday) }
-        } else if (date.isBefore(today) && total != null && total.meals > 0) {
-            val weighed = game.weight.entries.any { it.epochDay == date.toEpochDay() }
-            item { QuestsCard("Quests", Game.quests(total, game.prefs, game.proteinTarget, weighed, weighed), null) }
-        }
         item {
-            SectionTitle("Meals") {
-                if (meals.isNotEmpty()) Text("${meals.size}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            SectionTitle("Timeline") {
+                val parts = buildList {
+                    if (meals.isNotEmpty()) add("🍽️ ${meals.size}")
+                    if (trainings.isNotEmpty()) add("💪 ${trainings.size}")
+                }
+                if (parts.isNotEmpty()) Text(parts.joinToString("  "), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
-        if (meals.isEmpty()) item { EmptyMeals(date) }
-        items(meals, key = { it.id }) { m -> MealCard(m, { onOpen(m.id) }, { onMarkEaten(m) }) }
+        if (timeline.isEmpty()) item { EmptyMeals(date) }
+        itemsIndexed(timeline, key = { _, it -> it.key }) { i, item ->
+            val prevHour = timeline.getOrNull(i - 1)?.takeIf { it !is DayItem.Now }?.time?.hour
+            TimelineRow(item, showHour = item !is DayItem.Now && item.time.hour != prevHour, last = i == timeline.lastIndex) {
+                when (item) {
+                    is DayItem.M -> MealCard(item.m, { onOpen(item.m.id) }, { onMarkEaten(item.m) }, showTime = false)
+                    is DayItem.T -> TrainingCard(item.t, showDate = false, showTime = false) { onOpenTraining(item.t.id) }
+                    is DayItem.Now -> NowLine(item.time)
+                }
+            }
+        }
+    }
+}
+
+/** Left rail: hour label + dot + connecting line; right: the card. */
+@Composable
+private fun TimelineRow(item: DayItem, showHour: Boolean, last: Boolean, content: @Composable () -> Unit) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val dot = when (item) {
+        is DayItem.M -> if (item.m.planned) MaterialTheme.colorScheme.outline else Brand.Violet
+        is DayItem.T -> Brand.Sky
+        is DayItem.Now -> Brand.Coral
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        Column(Modifier.width(52.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (item !is DayItem.Now) {
+                Text(
+                    item.time.format(timeFmt), style = MaterialTheme.typography.labelLarge,
+                    color = if (showHour) MaterialTheme.colorScheme.primary else subtle(), maxLines = 1,
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
+            }
+            if (!last) {
+                Box(Modifier.weight(1f).width(2.dp).offset(y = 8.dp).background(line))
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun NowLine(now: LocalDateTime) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill("Now · ${now.format(timeFmt)}", SolidColor(Brand.Coral), style = MaterialTheme.typography.labelSmall)
+        Box(Modifier.weight(1f).height(2.dp).background(Brand.Coral.copy(alpha = 0.5f)))
     }
 }
 
@@ -109,7 +180,9 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
     val protein = t?.protein ?: 0.0
     val meals = t?.meals ?: 0
     val status = Stats.status(t, p, finished)
-    val left = p.target - kcal
+    val burned = Stats.burned(t, p)
+    val budget = Stats.budget(t, p)
+    val left = budget - kcal
     val over = left < 0
 
     GameCard(Modifier.fillMaxWidth(), brush = Brand.hero, padding = 18.dp) {
@@ -117,7 +190,7 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
             Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
                 ActivityRings(
                     listOf(
-                        RingSpec((kcal / p.target).toFloat(), if (over) Brand.Rose else Brand.Gold, if (over) Brand.Pink else Brand.Coral),
+                        RingSpec((kcal / budget).toFloat(), if (over) Brand.Rose else Brand.Gold, if (over) Brand.Pink else Brand.Coral),
                         RingSpec((protein / game.proteinTarget).toFloat(), Brand.Mint, Brand.Aqua),
                         RingSpec(meals / 3f, Color(0xFFB9E3FF), Color.White),
                     ),
@@ -129,19 +202,27 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
                 CountUpText(abs(left).roundToInt(), MaterialTheme.typography.displaySmall, prefix = if (over) "+" else "")
                 Text(if (over) "kcal over target" else "kcal left", style = MaterialTheme.typography.titleSmall, color = subtle())
                 Spacer(Modifier.height(10.dp))
-                RingLegend(Brand.Coral, "Calories", "${kcal.kcal()} / ${p.target.kcal()}")
+                RingLegend(Brand.Coral, "Calories", "${kcal.kcal()} / ${budget.kcal()}")
                 RingLegend(Brand.Mint, "Protein", "${protein.roundToInt()} / ${game.proteinTarget.roundToInt()} g")
                 RingLegend(Color.White, "Meals", "$meals / 3")
             }
         }
-        if (t != null && t.meals > 0) {
+        if (t != null && (t.meals > 0 || t.workouts > 0)) {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(status, inProgress = !finished)
+                if (t.meals > 0) StatusPill(status, inProgress = !finished)
                 Spacer(Modifier.width(8.dp))
-                if (finished && Stats.goalHit(t, p)) Text("⭐ +${Xp.GOAL_DAY} XP goal day", style = MaterialTheme.typography.labelLarge)
+                if (finished && Stats.goalHit(t, p)) Text("⭐ Goal day", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.weight(1f))
+                if (t.workouts > 0) {
+                    Pill(
+                        if (t.burned > 0) "💪 +${t.burned.kcal()} burned" else "💪 ${t.workouts} workout" + if (t.workouts > 1) "s" else "",
+                        SolidColor(Color.White.copy(alpha = 0.2f)),
+                    )
+                }
             }
         }
+        if (burned > 0) HeroNote("🏃 ${p.target.kcal()} target + ${burned.kcal()} kcal from training = ${budget.kcal()} kcal for today.")
         if (status == DayStatus.TOO_LOW) {
             HeroNote("🍎 Under ${MIN_HEALTHY_KCAL.kcal()} kcal. Your body needs more fuel than that. Did you forget to log something?")
         }
@@ -171,33 +252,14 @@ private fun HeroNote(text: String) {
 }
 
 @Composable
-private fun QuestsCard(title: String, quests: List<Quest>, xpToday: Int?) {
-    val done = quests.count { it.done }
-    GameCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    if (done == quests.size) "🎉 Perfect day, every quest done!" else "$done of ${quests.size} done",
-                    style = MaterialTheme.typography.bodySmall, color = subtle(),
-                )
-            }
-            if (xpToday != null) Pill("✨ $xpToday XP today", Brand.xp, textColor = Color(0xFF4A2A00))
-        }
-        Spacer(Modifier.height(6.dp))
-        quests.forEach { QuestRow(it) }
-    }
-}
-
-@Composable
 private fun EmptyMeals(date: LocalDate) {
     val future = date.isAfter(LocalDate.now())
     GameCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (future) "📅" else "📸", fontSize = 44.sp)
-            Text(if (future) "Nothing planned yet" else "No meals yet", style = MaterialTheme.typography.titleMedium)
+            Text(if (future) "Nothing planned yet" else "Nothing logged yet", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (future) "Plan a meal to stay one step ahead." else "Snap your first meal: +${Xp.MEAL + Xp.PHOTO} XP",
+                if (future) "Plan a meal or a training to stay one step ahead." else "Tap Meal or Training below to fill in your day.",
                 style = MaterialTheme.typography.bodyMedium, color = subtle(), textAlign = TextAlign.Center,
             )
         }
@@ -205,7 +267,7 @@ private fun EmptyMeals(date: LocalDate) {
 }
 
 @Composable
-private fun MealCard(m: Meal, onClick: () -> Unit, onMarkEaten: () -> Unit) {
+private fun MealCard(m: Meal, onClick: () -> Unit, onMarkEaten: () -> Unit, showTime: Boolean = true) {
     GameCard(
         Modifier.fillMaxWidth(), onClick = onClick, padding = 10.dp,
         border = if (m.planned) BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) else null,
@@ -223,9 +285,11 @@ private fun MealCard(m: Meal, onClick: () -> Unit, onMarkEaten: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.dateTime.format(timeFmt), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    if (m.planned) {
+                    if (showTime) {
+                        Text(m.dateTime.format(timeFmt), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
+                    }
+                    if (m.planned) {
                         Pill(
                             "📅 Planned", SolidColor(MaterialTheme.colorScheme.primaryContainer),
                             textColor = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelSmall,
@@ -297,6 +361,7 @@ fun WeekView(start: LocalDate, meals: List<Meal>, game: GameState, onDay: (Local
                                 else -> Text("—", style = MaterialTheme.typography.titleMedium, color = subtle())
                             }
                             Spacer(Modifier.weight(1f))
+                            if (t != null && t.workouts > 0) Text("💪", fontSize = 18.sp, modifier = Modifier.padding(end = 6.dp))
                             if (star) Text("⭐", fontSize = 20.sp) else if (t != null && t.meals > 0) StatusPill(status, inProgress = !finished)
                         }
                         if (t != null && t.meals > 0) {
@@ -304,7 +369,7 @@ fun WeekView(start: LocalDate, meals: List<Meal>, game: GameState, onDay: (Local
                             GradientBar(
                                 (t.kcal / scale).toFloat(), height = 8.dp,
                                 brush = SolidColor(statusColor(status) ?: MaterialTheme.colorScheme.primary),
-                                marker = (p.target / scale).toFloat(),
+                                marker = (Stats.budget(t, p) / scale).toFloat(),
                                 track = LocalContentColor.current.copy(alpha = 0.08f),
                             )
                         }
@@ -396,10 +461,13 @@ private fun DayCell(d: LocalDate, game: GameState, onClick: () -> Unit) {
             .padding(3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            d.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
-            color = if (d == today) MaterialTheme.colorScheme.primary else Color.Unspecified,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                d.dayOfMonth.toString(), style = MaterialTheme.typography.labelLarge,
+                color = if (d == today) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
+            if (t != null && t.workouts > 0) Text("💪", fontSize = 8.sp, lineHeight = 9.sp)
+        }
         Spacer(Modifier.weight(1f))
         when {
             star -> Text("⭐", fontSize = 10.sp, lineHeight = 11.sp)
