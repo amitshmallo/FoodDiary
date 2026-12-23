@@ -50,7 +50,7 @@ if [[ "$bump" != current ]]; then
   git add version.properties
   git commit -q -m "Release $name"
 fi
-git tag -f "v$name" >/dev/null
+git tag -f -a "v$name" -m "Food Diary $name" >/dev/null
 
 echo
 echo "Done: $out"
