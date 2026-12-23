@@ -47,13 +47,18 @@ Five tabs: **Gallery · Training · Calendar (home, the big middle button) · We
 
 1. Send her `releases/FoodDiary-<version>.apk` (WhatsApp as a *document*, Google Drive, or email).
 2. She taps it. Android asks to allow installs from that app (WhatsApp, Files…): allow it.
-3. Open the app, allow notifications.
-4. **Settings → AI**: paste an OpenAI API key.
+3. **Turn the permission back off**: Settings → Apps → (WhatsApp, Files, Chrome or whichever app she installed
+   from) → *Install unknown apps* → off. She can switch it on again for a moment when installing an update.
+4. Open the app, allow notifications.
+5. **Settings → AI**: paste an OpenAI API key.
    - A ChatGPT Plus or Pro subscription does **not** include API access. Create a key at
      <https://platform.openai.com/api-keys> and add a few dollars of credit under Billing.
      A small vision model costs roughly a cent or less per photo. Set a monthly limit under
      **Settings → AI usage & cost**.
-5. **Settings → Goals**: set maintenance calories (there's a calculator) and the daily deficit goal.
+6. **Settings → Goals**: set maintenance calories (there's a calculator) and the daily deficit goal.
+
+The API key is stored in its own file (`secrets.xml`) that is excluded from Android device backups,
+so after moving to a new phone she pastes it again.
 
 ## Updating her app (keeps all her data)
 

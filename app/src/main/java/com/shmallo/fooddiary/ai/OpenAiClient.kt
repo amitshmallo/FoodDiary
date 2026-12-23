@@ -3,15 +3,22 @@ package com.shmallo.fooddiary.ai
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.shmallo.fooddiary.data.Prefs
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class Nutrition(
     val name: String,
@@ -22,12 +29,24 @@ data class Nutrition(
     val note: String,
 )
 
-/** [retryable] = network trouble or rate limit, worth trying again later. */
+/**
+ * [retryable] = worth trying again later at no cost: the request never reached OpenAI,
+ * or OpenAI refused it (rate limit, server error) without charging.
+ */
 class AiException(message: String, val retryable: Boolean = false) : Exception(message)
 
 /** Talks to the OpenAI API (needs an API key from platform.openai.com, not a ChatGPT login). */
 object OpenAiClient {
     private const val BASE = "https://api.openai.com/v1"
+
+    /** Upper bound for one answer (reasoning + JSON). A normal answer needs a few hundred tokens. */
+    private const val MAX_COMPLETION_TOKENS = 2000
+
+    /** gpt-5, gpt-5-mini, gpt-5-nano (optionally dated) accept reasoning_effort; gpt-4.x rejects it. */
+    private val reasoningModel = Regex("^gpt-5(-mini|-nano)?(-\\d{4}-\\d{2}-\\d{2})?$")
+
+    /** One AI call at a time, so parallel background jobs can't all pass the budget check at once. */
+    private val oneAtATime = Mutex()
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -55,7 +74,6 @@ Reply with JSON only, exactly these keys:
     ): Nutrition = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) throw AiException("Add your OpenAI API key in Settings first.")
         if (photo == null && description.isBlank()) throw AiException("Add a photo or a description first.")
-        AiUsage.checkBudget()
 
         val text = buildString {
             append("Description: ").append(description.ifBlank { "(none, use the photo)" }).append('\n')
@@ -72,8 +90,9 @@ Reply with JSON only, exactly these keys:
                 ),
             )
         }
+        val modelName = model.trim().ifBlank { Prefs.DEFAULT_MODEL }
         val body = JSONObject()
-            .put("model", model.ifBlank { "gpt-5-mini" })
+            .put("model", modelName)
             .put(
                 "messages",
                 JSONArray()
@@ -81,12 +100,21 @@ Reply with JSON only, exactly these keys:
                     .put(JSONObject().put("role", "user").put("content", content)),
             )
             .put("response_format", JSONObject().put("type", "json_object"))
+            .put("max_completion_tokens", MAX_COMPLETION_TOKENS)
+        if (reasoningModel.matches(modelName.lowercase())) body.put("reasoning_effort", "low")
 
-        val json = post("$BASE/chat/completions", apiKey, body)
-        AiUsage.record(json, body.getString("model")) // billed even if the answer below is unusable
-        val msg = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-            ?: throw AiException("Unexpected reply from OpenAI.")
+        val json = oneAtATime.withLock {
+            AiUsage.checkBudget()
+            post("$BASE/chat/completions", apiKey, body).also {
+                AiUsage.record(it, modelName) // billed even if the answer below is unusable
+            }
+        }
+        val choice = json.optJSONArray("choices")?.optJSONObject(0)
+        val msg = choice?.optJSONObject("message") ?: throw AiException("Unexpected reply from OpenAI.")
         val raw = msg.optString("content").ifBlank {
+            if (choice.optString("finish_reason") == "length") {
+                throw AiException("The AI ran out of room before it finished answering. Try again, or shorten the description.")
+            }
             throw AiException(msg.optString("refusal").ifBlank { "Empty reply from OpenAI." })
         }
         parse(raw)
@@ -106,7 +134,11 @@ Reply with JSON only, exactly these keys:
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) throw AiException("Could not read AI answer.")
-        val o = JSONObject(raw.substring(start, end + 1))
+        val o = try {
+            JSONObject(raw.substring(start, end + 1))
+        } catch (e: JSONException) {
+            throw AiException("Could not read AI answer.")
+        }
         fun num(vararg keys: String): Double =
             keys.firstNotNullOfOrNull { k -> o.optDouble(k).takeIf { !it.isNaN() } } ?: 0.0
         return Nutrition(
@@ -125,13 +157,29 @@ Reply with JSON only, exactly these keys:
             .header("Authorization", "Bearer ${apiKey.trim()}")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
+        // Remembers whether the request reached OpenAI, to tell "never sent" (free to retry)
+        // from "sent, then timed out" (OpenAI may already be working on it, and charging).
+        val sent = AtomicBoolean(false)
+        val client = http.newBuilder().eventListener(object : EventListener() {
+            override fun requestBodyEnd(call: Call, byteCount: Long) = sent.set(true)
+        }).build()
         try {
-            http.newCall(req).execute().use { r ->
+            client.newCall(req).execute().use { r ->
                 val text = r.body?.string()
                 if (!r.isSuccessful) throw AiException(describe(r.code, text), retryable = r.code == 429 || r.code >= 500)
-                return JSONObject(text ?: "{}")
+                return try {
+                    JSONObject(text ?: "{}")
+                } catch (e: JSONException) {
+                    throw AiException("Unexpected reply from OpenAI.")
+                }
             }
         } catch (e: IOException) {
+            if (sent.get()) {
+                throw AiException(
+                    "No answer from OpenAI (timed out or the connection dropped after sending). " +
+                        "It may still have charged for this one, so it won't retry by itself. Tap Estimate with AI to try again.",
+                )
+            }
             throw AiException("No connection: ${e.message}", retryable = true)
         }
     }

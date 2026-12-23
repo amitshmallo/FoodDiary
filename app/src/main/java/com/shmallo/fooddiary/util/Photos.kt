@@ -18,7 +18,26 @@ object Photos {
     private const val MAX_SIDE = 1600
 
     fun dir(ctx: Context): File = File(ctx.filesDir, "photos").apply { mkdirs() }
-    fun file(ctx: Context, name: String): File = File(dir(ctx), name)
+
+    /**
+     * The file for a stored photo name. Rejects names that could point outside the photos folder
+     * ("/", "\\", ".."), e.g. from a crafted backup, so nothing else in the app's storage can be read or deleted.
+     */
+    fun file(ctx: Context, name: String): File {
+        require(isSafeName(name)) { "Invalid photo name" }
+        return File(dir(ctx), name)
+    }
+
+    /** For showing or reading a photo: null instead of a crash if the stored name is unsafe. */
+    fun fileOrNull(ctx: Context, name: String?): File? = name?.takeIf(::isSafeName)?.let { File(dir(ctx), it) }
+
+    fun isSafeName(name: String): Boolean =
+        name.isNotBlank() && '/' !in name && '\\' !in name && ".." !in name
+
+    private val stored = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.jpg$")
+
+    /** True for names this app creates: "<uuid>.jpg". */
+    fun isStoredName(name: String?): Boolean = name != null && stored.matches(name)
 
     /** A fresh content:// Uri the camera app can write to. */
     fun newCaptureUri(ctx: Context): Uri {
@@ -60,7 +79,7 @@ object Photos {
     }
 
     fun delete(ctx: Context, name: String?) {
-        if (name != null) file(ctx, name).delete()
+        if (name != null && isSafeName(name)) file(ctx, name).delete()
     }
 
     fun clearCaptureCache(ctx: Context) {

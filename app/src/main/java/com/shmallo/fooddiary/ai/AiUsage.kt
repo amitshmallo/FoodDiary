@@ -29,6 +29,9 @@ object AiUsage {
         "gpt-4o" to Price(2.50, 1.25, 10.00),
     )
 
+    /** Models offered in Settings, cheapest first. */
+    val models: List<String> get() = builtIn.keys.toList()
+
     /** Built-in price for a model name; dated names like "gpt-5-mini-2025-08-07" match their base. */
     fun builtInPrice(model: String): Price? {
         val m = model.trim().lowercase(Locale.ROOT)
@@ -56,9 +59,15 @@ object AiUsage {
         else -> 0.0
     }
 
-    /** Throws if this month's limit is used up. */
+    /** Throws if this month's limit is used up, or if a limit is set but the cost can't be counted. */
     fun checkBudget() {
         val p = Graph.settings.value
+        if (p.monthlyLimitUsd > 0 && price(p) == null) {
+            throw AiException(
+                "Your monthly AI limit can't be checked: there's no price for the model \"${p.model}\". " +
+                    "Enter its price per 1M tokens in Settings → AI usage & cost, or pick a model from the list.",
+            )
+        }
         if (p.monthlyLimitUsd > 0 && monthCost(p) >= p.monthlyLimitUsd) {
             throw AiException(
                 "Monthly AI limit of ${usd(p.monthlyLimitUsd)} reached (${usd(monthCost(p))} spent). " +

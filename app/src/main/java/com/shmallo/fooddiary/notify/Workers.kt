@@ -49,7 +49,7 @@ class AnalyzeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         return try {
             val n = OpenAiClient.analyze(
                 p.apiKey, p.model,
-                meal.photoPath?.let { Photos.file(applicationContext, it) },
+                Photos.fileOrNull(applicationContext, meal.photoPath),
                 meal.description, meal.weightGrams,
             )
             // re-read in case she edited it meanwhile
@@ -66,7 +66,8 @@ class AnalyzeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             Notifier.checkMilestones(applicationContext)
             Result.success()
         } catch (e: AiException) {
-            if (e.retryable && runAttemptCount < 5) {
+            // At most 2 retries, and only for failures that cost nothing (see AiException.retryable).
+            if (e.retryable && runAttemptCount < MAX_RETRIES) {
                 Result.retry()
             } else {
                 dao.get(id)?.let { dao.update(it.copy(aiState = AiState.ERROR, aiNote = e.message)) }
@@ -77,6 +78,7 @@ class AnalyzeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
     companion object {
         const val KEY_ID = "mealId"
+        private const val MAX_RETRIES = 2
     }
 }
 

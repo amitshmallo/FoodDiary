@@ -23,7 +23,11 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shmallo.fooddiary.BuildConfig
 import com.shmallo.fooddiary.Graph
+import com.shmallo.fooddiary.ai.AiUsage
 import com.shmallo.fooddiary.ai.OpenAiClient
+import com.shmallo.fooddiary.data.Prefs
 import com.shmallo.fooddiary.backup.Backup
 import com.shmallo.fooddiary.notify.Notifier
 import com.shmallo.fooddiary.stats.KCAL_PER_KG
@@ -129,14 +135,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = p.model,
-                onValueChange = { v -> settings.update { it.copy(model = v.trim()) } },
-                label = { Text("Model") },
-                supportingText = { Text("Default: gpt-5-mini. Any vision-capable model works (e.g. gpt-5, gpt-4.1-mini).") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            ModelPicker(p.model) { m -> settings.update { it.copy(model = m) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
                     onClick = {
@@ -265,6 +264,40 @@ fun SettingsScreen(onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Dropdown of the models with a known price. A saved model that isn't in the list stays selected and shown. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelPicker(current: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val selected = current.trim().ifBlank { Prefs.DEFAULT_MODEL }
+    val options = AiUsage.models.let { if (selected in it) it else listOf(selected) + it }
+    fun label(m: String): String = when {
+        m == Prefs.DEFAULT_MODEL -> "$m (recommended)"
+        AiUsage.builtInPrice(m) == null -> "$m (no built-in price)"
+        else -> m
+    }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }) {
+        OutlinedTextField(
+            value = label(selected),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text("Model") },
+            supportingText = { Text("Cheapest first. gpt-5-mini is accurate enough for food photos.") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { m ->
+                DropdownMenuItem(
+                    text = { Text(label(m)) },
+                    onClick = { onPick(m); open = false },
+                )
+            }
+        }
     }
 }
 

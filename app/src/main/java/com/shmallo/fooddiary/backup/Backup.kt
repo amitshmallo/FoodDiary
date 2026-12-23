@@ -36,7 +36,7 @@ object Backup {
                 zip.putNextEntry(ZipEntry("meals.json"))
                 zip.write(root.toString().toByteArray())
                 zip.closeEntry()
-                (meals.mapNotNull { it.photoPath } + trainings.mapNotNull { it.photoPath }).distinct().forEach { name ->
+                (meals.mapNotNull { it.photoPath } + trainings.mapNotNull { it.photoPath }).distinct().filter(Photos::isSafeName).forEach { name ->
                     val f = Photos.file(ctx, name)
                     if (f.exists()) {
                         zip.putNextEntry(ZipEntry("photos/$name"))
@@ -61,7 +61,7 @@ object Backup {
                         e.name == "meals.json" -> json = zip.readBytes().decodeToString()
                         e.name.startsWith("photos/") && !e.isDirectory -> {
                             val name = File(e.name).name // strips any path tricks
-                            File(tmp, name).outputStream().use { zip.copyTo(it) }
+                            if (Photos.isStoredName(name)) File(tmp, name).outputStream().use { zip.copyTo(it) }
                         }
                     }
                 }
@@ -105,7 +105,7 @@ object Backup {
         fun s(k: String) = if (o.has(k) && !o.isNull(k)) o.getString(k) else null
         return Meal(
             id = o.optLong("id"), timestamp = o.getLong("timestamp"), description = o.optString("description"),
-            weightGrams = d("weightGrams"), photoPath = s("photoPath"), name = s("name"),
+            weightGrams = d("weightGrams"), photoPath = s("photoPath")?.takeIf(Photos::isStoredName), name = s("name"),
             calories = d("calories"), protein = d("protein"), carbs = d("carbs"), fat = d("fat"),
             planned = o.optBoolean("planned"), aiState = o.optString("aiState", "none"), aiNote = s("aiNote"),
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
@@ -122,7 +122,7 @@ object Backup {
         id = o.optLong("id"), timestamp = o.getLong("timestamp"), type = o.optString("type", "Workout"),
         durationMin = if (o.isNull("durationMin") || !o.has("durationMin")) null else o.getInt("durationMin"),
         caloriesBurned = if (o.isNull("caloriesBurned") || !o.has("caloriesBurned")) null else o.getDouble("caloriesBurned"),
-        photoPath = if (o.isNull("photoPath") || !o.has("photoPath")) null else o.getString("photoPath"),
+        photoPath = if (o.isNull("photoPath") || !o.has("photoPath")) null else o.getString("photoPath").takeIf(Photos::isStoredName),
         note = o.optString("note"), createdAt = o.optLong("createdAt", System.currentTimeMillis()),
     )
 }

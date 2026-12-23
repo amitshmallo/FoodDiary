@@ -263,7 +263,7 @@ fun TrainingEditScreen(trainingId: Long, epochDay: Long, onDone: () -> Unit) {
             val shape = RoundedCornerShape(16.dp)
             if (photo != null) {
                 AsyncImage(
-                    model = Photos.file(ctx, photo!!), contentDescription = "Training photo", contentScale = ContentScale.Crop,
+                    model = Photos.fileOrNull(ctx, photo), contentDescription = "Training photo", contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(shape),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -95,7 +95,7 @@ fun GalleryScreen(onOpenMeal: (Long) -> Unit, onNewMeal: (camera: Boolean) -> Un
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).clickable { onOpenMeal(m.id) },
                     ) {
                         AsyncImage(
-                            model = Photos.file(ctx, m.photoPath!!),
+                            model = Photos.fileOrNull(ctx, m.photoPath),
                             contentDescription = m.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

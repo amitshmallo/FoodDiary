@@ -51,9 +51,10 @@ import kotlin.math.abs
 fun MealThumb(meal: Meal, size: Dp, modifier: Modifier = Modifier, corner: Dp = 16.dp) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(corner)
-    if (meal.photoPath != null) {
+    val photo = Photos.fileOrNull(ctx, meal.photoPath)
+    if (photo != null) {
         AsyncImage(
-            model = Photos.file(ctx, meal.photoPath),
+            model = photo,
             contentDescription = meal.title,
             contentScale = ContentScale.Crop,
             modifier = modifier.size(size).clip(shape),

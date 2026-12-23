@@ -196,7 +196,7 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
         aiError = null
         try {
             val p = Graph.settings.value
-            val n = OpenAiClient.analyze(p.apiKey, p.model, photo?.let { Photos.file(ctx, it) }, description, weight.num())
+            val n = OpenAiClient.analyze(p.apiKey, p.model, Photos.fileOrNull(ctx, photo), description, weight.num())
             if (name.isBlank()) name = n.name
             kcal = n.calories.field(); protein = n.protein.field(); carbs = n.carbs.field(); fat = n.fat.field()
             aiNote = n.note
@@ -264,7 +264,7 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             val shape = RoundedCornerShape(16.dp)
             if (photo != null) {
                 AsyncImage(
-                    model = Photos.file(ctx, photo!!),
+                    model = Photos.fileOrNull(ctx, photo),
                     contentDescription = "Meal photo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(shape),
@@ -344,6 +344,12 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
                     GradientButton(
                         "Estimate with AI", onClick = { analyzeNow() }, leading = "✨",
                         enabled = photo != null || description.isNotBlank(), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (prefs.monthlyLimitUsd <= 0) {
+                    Text(
+                        "⚠️ No monthly AI spending limit set. Add one in Settings → AI usage & cost.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                     )
                 }
                 Text("Or just save: if calories are empty, AI fills them in the background.",

@@ -173,7 +173,7 @@ fun TrainingCard(t: Training, showDate: Boolean = true, showTime: Boolean = true
     val ctx = LocalContext.current
     GameCard(Modifier.fillMaxWidth(), onClick = onClick, padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TrainingThumb(t, 72.dp) { name -> Photos.file(ctx, name) }
+            TrainingThumb(t, 72.dp) { name -> Photos.fileOrNull(ctx, name) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (showDate || showTime) {
@@ -201,11 +201,12 @@ fun TrainingCard(t: Training, showDate: Boolean = true, showTime: Boolean = true
 }
 
 @Composable
-private fun TrainingThumb(t: Training, size: Dp, file: (String) -> java.io.File) {
+private fun TrainingThumb(t: Training, size: Dp, file: (String) -> java.io.File?) {
     val shape = RoundedCornerShape(18.dp)
-    if (t.photoPath != null) {
+    val photo = t.photoPath?.let(file)
+    if (photo != null) {
         AsyncImage(
-            model = file(t.photoPath), contentDescription = t.type, contentScale = ContentScale.Crop,
+            model = photo, contentDescription = t.type, contentScale = ContentScale.Crop,
             modifier = Modifier.size(size).clip(shape),
         )
     } else {

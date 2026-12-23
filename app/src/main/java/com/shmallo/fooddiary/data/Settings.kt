@@ -1,5 +1,6 @@
 package com.shmallo.fooddiary.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,16 +54,35 @@ data class Prefs(
     }
 }
 
-/** Tiny SharedPreferences-backed store exposing a StateFlow. */
+/**
+ * Tiny SharedPreferences-backed store exposing a StateFlow.
+ *
+ * The OpenAI API key lives in its own file, secrets.xml, which is excluded from device backups
+ * (res/xml/data_extraction_rules.xml, res/xml/full_backup_content.xml). Everything else is in settings.xml.
+ */
 class Settings(context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val state = MutableStateFlow(read())
+    private val secrets = context.getSharedPreferences(SECRETS_FILE, Context.MODE_PRIVATE)
+    // move an old key first, so the first read already finds it in secrets.xml
+    private val state = MutableStateFlow(run { migrateApiKey(); read() })
     val flow: StateFlow<Prefs> = state.asStateFlow()
     val value: Prefs get() = state.value
 
     init {
         // persist the start day on first launch so it doesn't move every day
         if (!sp.contains("startEpochDay")) write(state.value)
+    }
+
+    /** Before 1.2.2 the key was in settings.xml: move it to secrets.xml, then delete the old entry. */
+    @SuppressLint("ApplySharedPref") // commit() on purpose: the copy must be on disk before the old entry goes
+    private fun migrateApiKey() {
+        if (!sp.contains(KEY_API)) return
+        val old = sp.getString(KEY_API, "") ?: ""
+        if (!secrets.contains(KEY_API) && old.isNotEmpty()) {
+            // commit() (synchronous) so the key is safely stored before the old copy is removed
+            if (!secrets.edit().putString(KEY_API, old).commit()) return
+        }
+        sp.edit().remove(KEY_API).commit()
     }
 
     @Synchronized
@@ -75,7 +95,7 @@ class Settings(context: Context) {
     private fun read(): Prefs {
         val d = Prefs()
         return Prefs(
-            apiKey = sp.getString("apiKey", d.apiKey) ?: "",
+            apiKey = secrets.getString(KEY_API, d.apiKey) ?: "",
             model = sp.getString("model", d.model) ?: d.model,
             tdee = sp.getInt("tdee", d.tdee),
             goalDeficit = sp.getInt("goalDeficit", d.goalDeficit),
@@ -106,8 +126,13 @@ class Settings(context: Context) {
     /** Doubles are stored as strings so money doesn't lose precision. */
     private fun dbl(key: String): Double = sp.getString(key, null)?.toDoubleOrNull() ?: 0.0
 
-    private fun write(p: Prefs) = sp.edit {
-        putString("apiKey", p.apiKey)
+    private fun write(p: Prefs) {
+        if ((secrets.getString(KEY_API, "") ?: "") != p.apiKey) secrets.edit { putString(KEY_API, p.apiKey) }
+        writeSettings(p)
+    }
+
+    private fun writeSettings(p: Prefs) = sp.edit {
+        remove(KEY_API) // lives in secrets.xml
         putString("model", p.model)
         putInt("tdee", p.tdee)
         putInt("goalDeficit", p.goalDeficit)
@@ -134,5 +159,10 @@ class Settings(context: Context) {
         putString("totalCostUsd", p.totalCostUsd.toString())
         remove("kcalPerKg") // now a constant
         remove("seenLevel") // levels were removed in 1.2.0
+    }
+
+    companion object {
+        const val SECRETS_FILE = "secrets"
+        private const val KEY_API = "apiKey"
     }
 }

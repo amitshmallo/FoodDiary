@@ -1,11 +1,14 @@
 package com.shmallo.fooddiary.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -18,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -42,7 +46,7 @@ fun AiSpendSection(p: Prefs) {
     val spent = AiUsage.monthCost(p)
     val calls = AiUsage.monthCalls(p)
     val limit = p.monthlyLimitUsd
-    val avg = if (calls > 0) spent / calls else null
+    val avg = if (calls > 0 && spent > 0) spent / calls else null
     val price = AiUsage.price(p)
     val custom = p.priceInPerM > 0 || p.priceOutPerM > 0
     val n = NumberFormat.getIntegerInstance()
@@ -87,6 +91,22 @@ fun AiSpendSection(p: Prefs) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
         }
+    }
+
+    if (limit <= 0) {
+        Text(
+            "⚠️ No monthly limit is set, so AI estimates have no spending cap. Enter an amount below, e.g. $2.",
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(LocalStatusColors.current.warning.copy(alpha = 0.18f)).padding(12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    } else if (price == null) {
+        Text(
+            "⛔ AI is paused: a limit is set but there's no price for \"${p.model}\". Enter its prices below or pick a model from the list.",
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.errorContainer).padding(12.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
 
     // ---- monthly limit
