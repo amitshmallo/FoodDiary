@@ -178,7 +178,6 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
     val finished = date.isBefore(LocalDate.now())
     val kcal = t?.kcal ?: 0.0
     val protein = t?.protein ?: 0.0
-    val meals = t?.meals ?: 0
     val status = Stats.status(t, p, finished)
     val burned = Stats.burned(t, p)
     val budget = Stats.budget(t, p)
@@ -192,7 +191,6 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
                     listOf(
                         RingSpec((kcal / budget).toFloat(), if (over) Brand.Rose else Brand.Gold, if (over) Brand.Pink else Brand.Coral),
                         RingSpec((protein / game.proteinTarget).toFloat(), Brand.Mint, Brand.Aqua),
-                        RingSpec(meals / 3f, Color(0xFFB9E3FF), Color.White),
                     ),
                     Modifier.fillMaxSize(),
                 )
@@ -204,7 +202,6 @@ private fun DayHero(date: LocalDate, t: DayTotal?, game: GameState) {
                 Spacer(Modifier.height(10.dp))
                 RingLegend(Brand.Coral, "Calories", "${kcal.kcal()} / ${budget.kcal()}")
                 RingLegend(Brand.Mint, "Protein", "${protein.roundToInt()} / ${game.proteinTarget.roundToInt()} g")
-                RingLegend(Color.White, "Meals", "$meals / 3")
             }
         }
         if (t != null && (t.meals > 0 || t.workouts > 0)) {
