@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -48,12 +50,25 @@ interface MealDao {
  * IMPORTANT for updates: if you change [Meal], bump `version` and add a Migration.
  * Never use fallbackToDestructiveMigration, it would wipe her diary.
  */
-@Database(entities = [Meal::class], version = 1, exportSchema = true)
+@Database(entities = [Meal::class, WeightEntry::class], version = 2, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun meals(): MealDao
+    abstract fun weights(): WeightDao
 
     companion object {
+        /** 1.0.x -> 1.1.0: adds weight tracking. Existing meals are untouched. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `weights` (`epochDay` INTEGER NOT NULL, `kg` REAL NOT NULL, " +
+                        "`note` TEXT, PRIMARY KEY(`epochDay`))",
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "food_diary.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "food_diary.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

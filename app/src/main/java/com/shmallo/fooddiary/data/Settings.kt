@@ -14,18 +14,24 @@ data class Prefs(
     val tdee: Int = 2000,
     /** Daily deficit goal, e.g. 250 means "eat 250 under maintenance". */
     val goalDeficit: Int = 250,
-    /** kcal of deficit per kg of body fat (commonly ~7700). */
-    val kcalPerKg: Int = 7700,
     /** Deficit is counted from this day on. */
     val startEpochDay: Long = LocalDate.now().toEpochDay(),
     val reminders: Boolean = true,
-    // bookkeeping for notifications
+    /** Goal body weight in kg, 0 = not set. */
+    val goalWeightKg: Double = 0.0,
+    // bookkeeping for notifications & celebrations
     val halfKgNotified: Int = 0,
     val streakNotified: Int = 0,
     val lastSummaryDay: Long = 0,
+    val scaleKgNotified: Int = 0,
+    val goalReachedNotified: Boolean = false,
+    val lastWeighReminderDay: Long = 0,
+    val seenLevel: Int = 1,
+    val seenBadges: Set<String> = emptySet(),
 ) {
     val target: Int get() = tdee - goalDeficit
     val startDate: LocalDate get() = LocalDate.ofEpochDay(startEpochDay)
+    val goalWeight: Double? get() = goalWeightKg.takeIf { it > 0 }
 
     companion object {
         const val DEFAULT_MODEL = "gpt-5-mini"
@@ -58,12 +64,17 @@ class Settings(context: Context) {
             model = sp.getString("model", d.model) ?: d.model,
             tdee = sp.getInt("tdee", d.tdee),
             goalDeficit = sp.getInt("goalDeficit", d.goalDeficit),
-            kcalPerKg = sp.getInt("kcalPerKg", d.kcalPerKg),
             startEpochDay = sp.getLong("startEpochDay", d.startEpochDay),
             reminders = sp.getBoolean("reminders", d.reminders),
+            goalWeightKg = sp.getFloat("goalWeightKg", 0f).toDouble(),
             halfKgNotified = sp.getInt("halfKgNotified", 0),
             streakNotified = sp.getInt("streakNotified", 0),
             lastSummaryDay = sp.getLong("lastSummaryDay", 0),
+            scaleKgNotified = sp.getInt("scaleKgNotified", 0),
+            goalReachedNotified = sp.getBoolean("goalReachedNotified", false),
+            lastWeighReminderDay = sp.getLong("lastWeighReminderDay", 0),
+            seenLevel = sp.getInt("seenLevel", 1),
+            seenBadges = sp.getStringSet("seenBadges", emptySet())?.toSet() ?: emptySet(),
         )
     }
 
@@ -72,11 +83,17 @@ class Settings(context: Context) {
         putString("model", p.model)
         putInt("tdee", p.tdee)
         putInt("goalDeficit", p.goalDeficit)
-        putInt("kcalPerKg", p.kcalPerKg)
         putLong("startEpochDay", p.startEpochDay)
         putBoolean("reminders", p.reminders)
+        putFloat("goalWeightKg", p.goalWeightKg.toFloat())
         putInt("halfKgNotified", p.halfKgNotified)
         putInt("streakNotified", p.streakNotified)
         putLong("lastSummaryDay", p.lastSummaryDay)
+        putInt("scaleKgNotified", p.scaleKgNotified)
+        putBoolean("goalReachedNotified", p.goalReachedNotified)
+        putLong("lastWeighReminderDay", p.lastWeighReminderDay)
+        putInt("seenLevel", p.seenLevel)
+        putStringSet("seenBadges", p.seenBadges)
+        remove("kcalPerKg") // now a constant
     }
 }

@@ -10,16 +10,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,43 +36,52 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.shmallo.fooddiary.Graph
+import com.shmallo.fooddiary.ui.GameHeader
+import com.shmallo.fooddiary.ui.Pill
+import com.shmallo.fooddiary.ui.theme.Brand
+import androidx.compose.ui.unit.sp
 import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.util.Photos
 import com.shmallo.fooddiary.util.dayTitle
 import com.shmallo.fooddiary.util.kcal
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GalleryScreen(onOpenMeal: (Long) -> Unit) {
+fun GalleryScreen(onOpenMeal: (Long) -> Unit, onTrophies: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val meals by remember { Graph.db.meals().withPhotos() }.collectAsStateWithLifecycle(emptyList())
     val byDay = remember(meals) { meals.groupBy { it.date } }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Gallery") }) }) { pad ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
+      Column(Modifier.padding(pad).fillMaxSize()) {
+        GameHeader("Gallery", onTrophies, onSettings)
         if (meals.isEmpty()) {
-            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Your food photos will show up here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("📸", fontSize = 56.sp)
+                Text("Your food gallery", style = MaterialTheme.typography.headlineSmall)
+                Text("Every meal you snap shows up here with its calories.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
-            return@Scaffold
+            return@Column
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            modifier = Modifier.padding(pad),
-            contentPadding = PaddingValues(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "count") {
+                Pill("📸 ${meals.size} photos", Brand.hero, Modifier.padding(start = 4.dp, bottom = 4.dp).wrapContentWidth(Alignment.Start))
+            }
             byDay.forEach { (day, list) ->
                 item(span = { GridItemSpan(maxLineSpan) }, key = "h$day") {
                     Text(
                         day.format(dayTitle),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp),
                     )
                 }
                 items(list, key = { it.id }) { m ->
                     Box(
-                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)).clickable { onOpenMeal(m.id) },
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)).clickable { onOpenMeal(m.id) },
                     ) {
                         AsyncImage(
                             model = Photos.file(ctx, m.photoPath!!),
@@ -114,5 +122,6 @@ fun GalleryScreen(onOpenMeal: (Long) -> Unit) {
                 }
             }
         }
+      }
     }
 }

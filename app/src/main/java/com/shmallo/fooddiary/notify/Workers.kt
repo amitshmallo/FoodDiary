@@ -26,6 +26,7 @@ class MorningWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result {
         Notifier.morningSummary(applicationContext)
         Notifier.checkMilestones(applicationContext)
+        Notifier.weighInReminder(applicationContext)
         return Result.success()
     }
 }

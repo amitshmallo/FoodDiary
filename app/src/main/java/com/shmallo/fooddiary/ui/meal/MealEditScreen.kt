@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -75,6 +76,7 @@ import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.data.Meal
 import com.shmallo.fooddiary.notify.Jobs
 import com.shmallo.fooddiary.notify.Notifier
+import com.shmallo.fooddiary.ui.GradientButton
 import com.shmallo.fooddiary.util.Photos
 import com.shmallo.fooddiary.util.dayTitle
 import com.shmallo.fooddiary.util.timeFmt
@@ -96,7 +98,7 @@ private fun Long.toLocalDateTime(): LocalDateTime = LocalDateTime.ofInstant(Inst
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MealEditScreen(mealId: Long, epochDay: Long, onDone: () -> Unit) {
+fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = Graph.db.meals()
@@ -174,6 +176,15 @@ fun MealEditScreen(mealId: Long, epochDay: Long, onDone: () -> Unit) {
         takePicture.launch(u)
     }
 
+    // "Snap a meal" opens the camera right away (once, even across rotation)
+    var autoCameraDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (autoCamera && !autoCameraDone && mealId == 0L) {
+            autoCameraDone = true
+            openCamera()
+        }
+    }
+
     fun discard() {
         if (photo != null && photo != originalPhoto) Photos.delete(ctx, photo)
         onDone()
@@ -230,8 +241,10 @@ fun MealEditScreen(mealId: Long, epochDay: Long, onDone: () -> Unit) {
     val dateTime = ts.toLocalDateTime()
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
                     IconButton(onClick = { discard() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
@@ -322,17 +335,16 @@ fun MealEditScreen(mealId: Long, epochDay: Long, onDone: () -> Unit) {
                 Text("Add your OpenAI API key in Settings to get automatic estimates. You can always type numbers yourself.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Button(
-                    onClick = { analyzeNow() },
-                    enabled = !analyzing && (photo != null || description.isNotBlank()),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (analyzing) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        Text("  Estimating…")
-                    } else {
-                        Icon(Icons.Default.AutoAwesome, null); Text("  Estimate with AI")
+                if (analyzing) {
+                    Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
+                        Text("  ✨ AI is looking at your food…", style = MaterialTheme.typography.titleSmall)
                     }
+                } else {
+                    GradientButton(
+                        "Estimate with AI", onClick = { analyzeNow() }, leading = "✨",
+                        enabled = photo != null || description.isNotBlank(), modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 Text("Or just save: if calories are empty, AI fills them in the background.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

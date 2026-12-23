@@ -25,3 +25,12 @@ val dayTitle: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
 val shortDay: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM")
 val monthTitle: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
 val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+fun Double.kg1(): String = String.format(Locale.getDefault(), "%.1f", this)
+
+/** Signed one-decimal kg change with an arrow, e.g. "▼ 0.4" / "▲ 0.2" / "± 0.0". */
+fun Double.kgDelta(): String = when {
+    this < -0.05 -> "▼ ${(-this).kg1()}"
+    this > 0.05 -> "▲ ${this.kg1()}"
+    else -> "± 0.0"
+}

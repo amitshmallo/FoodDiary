@@ -8,21 +8,31 @@ OpenAI for estimation, and only when an API key is set.
 
 ## Features
 
-- **Calendar**: Day, Week, Month and Year views; swipe to move between periods. Meals are the events.
+- **Diary (calendar)**: Day / Week / Month / Year views; swipe between periods. Meals are the events.
+  - Day view: a gradient hero card with activity rings (calories, protein, meals) and **daily quests**.
   - Backfill past days, or plan future meals ("Planned" meals aren't counted until marked eaten).
-  - Days are colored: on goal, under maintenance, over maintenance.
-- **Meal entry**: photo (camera or gallery), description, weight in grams, date and time.
-  - **Estimate with AI** fills in name, kcal, protein, carbs and fat.
-  - Or just save. If calories are empty, a background job asks the AI when there's internet.
+  - Days are colored: ⭐ on goal, under maintenance, over maintenance, very low.
+  - **Snap a meal** opens the camera straight away; the pencil adds a meal without a photo.
+- **Meal entry**: photo, description, weight in grams, date and time. **Estimate with AI** fills in name, kcal,
+  protein, carbs and fat; or just save and a background job asks the AI when there's internet.
 - **Gallery**: every food photo with kcal and macros printed on it.
-- **Progress**: fat burned (deficit ÷ 7,700 kcal per kg), streaks, badges, a 14-day deficit chart,
-  and week, month and year summaries.
-- **Notifications**: every ½ kg of fat burned, goal streaks (3, 7, 14, 21, 30 days and more), a morning
-  summary of yesterday, and an evening reminder if nothing was logged.
-- **Backup / Restore** to a single `.zip` file (Settings).
+- **Weight**: weigh-ins with a tap stepper, a goal weight with a progress ring, a journey chart
+  (scale vs. what the calories predict vs. goal), a scale-vs-calories insight, and history with changes.
+- **Trophies**: level and XP, fat burned, streaks, a 14-day deficit chart, and 23 badges with progress rings.
+- **Game layer**: XP for logging, photos, quests, fully logged days, goal days, streaks and weigh-ins;
+  levels with titles; a "+XP" pop-up; confetti when a level or badge is unlocked.
+  All XP is *derived* from the diary (nothing stored), so editing a past day re-scores it fairly.
+- **Notifications**: every ½ kg of fat burned, every kg down on the scale, goal weight reached, goal streaks,
+  a morning summary of yesterday, an evening log reminder, and a weekly weigh-in nudge.
+- **Backup / Restore** of meals, photos, weigh-ins and goal weight to a single `.zip` (Settings).
 
-Only *finished* days where every eaten meal has calories count toward progress, so a
-half-logged day never triggers a false celebration.
+### Rules that keep it healthy
+
+- 1 kg of fat = **7,700 kcal** (a constant, `KCAL_PER_KG`).
+- Only *finished* days where every eaten meal has calories count toward progress, so a half-logged day
+  never triggers a false celebration.
+- A finished day under **1,200 kcal** (`MIN_HEALTHY_KCAL`) is shown as "Very low". It is never a goal day,
+  earns no goal XP, and breaks streaks. The game rewards consistency, not starving.
 
 ## Setup on her phone (Samsung S22+)
 
@@ -62,8 +72,8 @@ manager or a private cloud folder.
 
 ### Changing the database
 
-If you change `Meal` (add a column etc.), bump the `version` in `AppDatabase` and add a Room
-`Migration`. Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
+If you change `Meal` or `WeightEntry` (add a column etc.), bump the `version` in `AppDatabase` and add
+a Room `Migration` (see `MIGRATION_1_2`, which added the weights table in 1.1.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
 exported to `app/schemas/` so migrations can be tested.
 
 ## Development
@@ -84,14 +94,16 @@ $ANDROID_HOME/emulator/emulator -avd S22_test &
 ./gradlew assembleRelease && $ANDROID_HOME/platform-tools/adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Stack: Kotlin, Jetpack Compose (Material 3, dynamic color), Room, WorkManager, OkHttp, Coil.
+Stack: Kotlin, Jetpack Compose (Material 3, custom brand theme, Nunito font), Room, WorkManager, OkHttp, Coil.
+The Nunito font is under the SIL Open Font License (`licenses/Nunito-OFL.txt`).
 
 ```
 app/src/main/java/com/shmallo/fooddiary/
   data/       Meal entity, Room DB, settings
   ai/         OpenAI client (Chat Completions with image input, JSON output)
-  stats/      daily totals, deficit, streaks, badges
+  stats/      daily totals, deficit, streaks; Game.kt = XP, levels, quests, badges
   notify/     notifications + background workers (AI analysis, morning/evening)
   backup/     zip export/import
-  ui/         calendar (day/week/month/year), meal editor, gallery, progress, settings
+  ui/         UiKit (cards, rings, confetti...), diary (day/week/month/year), meal editor,
+              gallery, weight, trophies, settings
 ```

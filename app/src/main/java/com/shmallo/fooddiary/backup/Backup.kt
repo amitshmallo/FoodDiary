@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.data.Meal
+import com.shmallo.fooddiary.data.WeightEntry
 import com.shmallo.fooddiary.util.Photos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +21,12 @@ object Backup {
         val meals = Graph.db.meals().all()
         val arr = JSONArray()
         meals.forEach { arr.put(toJson(it)) }
-        val root = JSONObject().put("version", 1).put("meals", arr)
+        val weights = JSONArray()
+        Graph.db.weights().all().forEach {
+            weights.put(JSONObject().put("epochDay", it.epochDay).put("kg", it.kg).putOpt("note", it.note))
+        }
+        val root = JSONObject().put("version", 2).put("meals", arr).put("weights", weights)
+            .put("goalWeightKg", Graph.settings.value.goalWeightKg)
         ctx.contentResolver.openOutputStream(uri)?.use { os ->
             ZipOutputStream(os).use { zip ->
                 zip.putNextEntry(ZipEntry("meals.json"))
@@ -57,14 +63,23 @@ object Backup {
                 }
             }
         } ?: error("Could not open file")
-        val arr = JSONObject(json ?: error("Not a Food Diary backup")).getJSONArray("meals")
+        val root = JSONObject(json ?: error("Not a Food Diary backup"))
+        val arr = root.getJSONArray("meals")
         val meals = (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+        val wArr = root.optJSONArray("weights") ?: JSONArray() // v1 backups have none
+        val weights = (0 until wArr.length()).map {
+            val o = wArr.getJSONObject(it)
+            WeightEntry(o.getLong("epochDay"), o.getDouble("kg"), if (o.isNull("note")) null else o.optString("note"))
+        }
 
         val dao = Graph.db.meals()
         dao.deleteAll()
         Photos.dir(ctx).listFiles()?.forEach { it.delete() }
         tmp.listFiles()?.forEach { it.renameTo(Photos.file(ctx, it.name)) }
         dao.insertAll(meals)
+        Graph.db.weights().deleteAll()
+        Graph.db.weights().insertAll(weights)
+        if (root.has("goalWeightKg")) Graph.settings.update { it.copy(goalWeightKg = root.getDouble("goalWeightKg")) }
         tmp.deleteRecursively()
         meals.size
     }

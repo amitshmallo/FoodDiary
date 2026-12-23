@@ -14,6 +14,9 @@ import androidx.core.content.ContextCompat
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.MainActivity
 import com.shmallo.fooddiary.R
+import com.shmallo.fooddiary.stats.KCAL_PER_KG
+import com.shmallo.fooddiary.stats.MIN_HEALTHY_KCAL
+import com.shmallo.fooddiary.stats.Xp
 import com.shmallo.fooddiary.stats.Stats
 import com.shmallo.fooddiary.util.kcal
 import java.time.LocalDate
@@ -67,7 +70,7 @@ object Notifier {
         val sum = Stats.summarize(totals, p, p.startDate, today)
 
         // every 0.5 kg of fat
-        val halfKgUnits = (sum.totalDeficit / (p.kcalPerKg / 2.0)).toInt()
+        val halfKgUnits = (sum.totalDeficit / (KCAL_PER_KG / 2.0)).toInt()
         if (halfKgUnits > p.halfKgNotified) {
             val kg = halfKgUnits / 2.0
             val kgText = if (kg % 1.0 == 0.0) "${kg.toInt()} kg" else String.format(Locale.getDefault(), "%.1f kg", kg)
@@ -75,7 +78,7 @@ object Notifier {
             show(
                 ctx, 1000 + halfKgUnits, title,
                 "You've built a ${sum.totalDeficit.kcal()} kcal deficit since ${p.startDate}. " +
-                    "At ${p.kcalPerKg.kcal()} kcal per kg, that's about $kgText of fat gone. Keep going!",
+                    "At ${KCAL_PER_KG.kcal()} kcal per kg, that's about $kgText of fat gone. Keep going!",
             )
             settings.update { it.copy(halfKgNotified = halfKgUnits) }
         }
@@ -91,7 +94,48 @@ object Notifier {
             )
             settings.update { it.copy(streakNotified = reached) }
         }
+
+        checkWeight(ctx)
     }
+
+    /** Scale milestones: every full kg down from the first weigh-in, and reaching the goal weight. */
+    suspend fun checkWeight(ctx: Context) {
+        val settings = Graph.settings
+        val p = settings.value
+        val weights = Graph.db.weights().all()
+        val start = weights.firstOrNull { !it.date.isBefore(p.startDate) } ?: weights.firstOrNull() ?: return
+        val latest = weights.last()
+        val lostKg = (start.kg - latest.kg).toInt()
+        if (lostKg > p.scaleKgNotified) {
+            show(
+                ctx, 5000 + lostKg, "📉 $lostKg kg down on the scale!",
+                "From ${fmtKg(start.kg)} to ${fmtKg(latest.kg)} kg. Your consistency is paying off.",
+            )
+            settings.update { it.copy(scaleKgNotified = lostKg) }
+        }
+        val goal = p.goalWeight
+        if (goal != null && !p.goalReachedNotified && start.kg != goal &&
+            (if (start.kg > goal) latest.kg <= goal else latest.kg >= goal)
+        ) {
+            show(ctx, 5999, "🎉 GOAL WEIGHT REACHED!", "${fmtKg(latest.kg)} kg. You did it! Time to set a new goal or enjoy maintenance.")
+            settings.update { it.copy(goalReachedNotified = true) }
+        }
+    }
+
+    /** Monday-ish nudge: if the last weigh-in was a week+ ago (or never, with a goal set). */
+    suspend fun weighInReminder(ctx: Context) {
+        val p = Graph.settings.value
+        if (!p.reminders) return
+        val today = LocalDate.now()
+        if (today.toEpochDay() - p.lastWeighReminderDay < 7) return
+        val last = Graph.db.weights().all().lastOrNull()
+        val due = if (last == null) p.goalWeight != null else today.toEpochDay() - last.epochDay >= 7
+        if (!due) return
+        show(ctx, 4100, "⚖️ Weekly weigh-in", "Step on the scale this morning (before breakfast) and log it for +${Xp.WEIGH_IN} XP.", CH_REMINDERS)
+        Graph.settings.update { it.copy(lastWeighReminderDay = today.toEpochDay()) }
+    }
+
+    private fun fmtKg(v: Double) = String.format(Locale.getDefault(), "%.1f", v)
 
     /** Morning: how did yesterday go? Once per day. */
     suspend fun morningSummary(ctx: Context) {
@@ -104,6 +148,9 @@ object Notifier {
         if (!t.complete) return
         val d = Stats.deficit(t, p)
         val (title, text) = when {
+            t.kcal < MIN_HEALTHY_KCAL -> "🍎 Yesterday was very low" to
+                "Only ${t.kcal.kcal()} kcal logged. Under ${MIN_HEALTHY_KCAL.kcal()} your body pushes back (hunger, less energy, muscle loss). " +
+                "Did you forget to log something? Aim for at least ${MIN_HEALTHY_KCAL.kcal()} today."
             d >= p.goalDeficit -> "✅ Goal hit yesterday" to
                 "You ate ${t.kcal.kcal()} kcal, ${d.kcal()} under maintenance (goal ${p.goalDeficit}). Nice work!"
             d > 0 -> "👍 Under maintenance yesterday" to

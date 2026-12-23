@@ -1,29 +1,27 @@
 package com.shmallo.fooddiary.ui.calendar
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Today
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,9 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,11 +44,12 @@ import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.data.Meal
 import com.shmallo.fooddiary.notify.Jobs
 import com.shmallo.fooddiary.notify.Notifier
-import com.shmallo.fooddiary.stats.Stats
+import com.shmallo.fooddiary.ui.GameHeader
+import com.shmallo.fooddiary.ui.GradientButton
+import com.shmallo.fooddiary.ui.theme.Brand
 import com.shmallo.fooddiary.util.dayTitle
 import com.shmallo.fooddiary.util.monthTitle
 import com.shmallo.fooddiary.util.shortDay
-import com.shmallo.fooddiary.util.startMillis
 import com.shmallo.fooddiary.util.startOfWeek
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -71,35 +71,38 @@ private fun step(mode: CalMode, d: LocalDate, dir: Long): LocalDate = when (mode
     CalMode.YEAR -> d.plusYears(dir)
 }
 
-private fun title(mode: CalMode, d: LocalDate): String {
+private fun title(mode: CalMode, d: LocalDate): Pair<String, String?> {
     val today = LocalDate.now()
     return when (mode) {
         CalMode.DAY -> when (d) {
-            today -> "Today"
-            today.minusDays(1) -> "Yesterday"
-            today.plusDays(1) -> "Tomorrow"
-            else -> d.format(dayTitle)
+            today -> "Today" to d.format(dayTitle)
+            today.minusDays(1) -> "Yesterday" to d.format(dayTitle)
+            today.plusDays(1) -> "Tomorrow" to d.format(dayTitle)
+            else -> d.format(dayTitle) to null
         }
-        CalMode.WEEK -> d.startOfWeek().let { "${it.format(shortDay)} – ${it.plusDays(6).format(shortDay)}" }
-        CalMode.MONTH -> d.format(monthTitle)
-        CalMode.YEAR -> d.year.toString()
+        CalMode.WEEK -> d.startOfWeek().let { "${it.format(shortDay)} – ${it.plusDays(6).format(shortDay)}" to null }
+        CalMode.MONTH -> d.format(monthTitle) to null
+        CalMode.YEAR -> d.year.toString() to null
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarScreen(onOpenMeal: (Long) -> Unit, onNewMeal: (LocalDate) -> Unit) {
+fun CalendarScreen(
+    onOpenMeal: (Long) -> Unit,
+    onNewMeal: (LocalDate, Boolean) -> Unit,
+    onTrophies: () -> Unit,
+    onSettings: () -> Unit,
+) {
     var modeIdx by rememberSaveable { mutableIntStateOf(0) }
     var dayEpoch by rememberSaveable { mutableLongStateOf(LocalDate.now().toEpochDay()) }
     val mode = CalMode.entries[modeIdx]
     val date = LocalDate.ofEpochDay(dayEpoch)
     val (start, endEx) = range(mode, date)
 
-    val prefs by Graph.settings.flow.collectAsStateWithLifecycle()
-    val meals by remember(start, endEx) {
-        Graph.db.meals().between(start.startMillis(), endEx.startMillis())
-    }.collectAsStateWithLifecycle(emptyList())
-    val totals = remember(meals) { Stats.dayTotals(meals) }
+    val game by Graph.game.collectAsStateWithLifecycle()
+    val meals = remember(game.meals, start, endEx) {
+        game.meals.filter { !it.date.isBefore(start) && it.date.isBefore(endEx) }
+    }
 
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
@@ -115,47 +118,40 @@ fun CalendarScreen(onOpenMeal: (Long) -> Unit, onNewMeal: (LocalDate) -> Unit) {
     fun goTo(m: CalMode, d: LocalDate) {
         modeIdx = m.ordinal; dayEpoch = d.toEpochDay()
     }
+    val addDate = if (mode == CalMode.DAY) date else LocalDate.now()
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Food Diary") },
-                actions = {
-                    IconButton(onClick = { dayEpoch = LocalDate.now().toEpochDay() }) {
-                        Icon(Icons.Default.Today, contentDescription = "Go to today")
-                    }
-                },
-            )
-        },
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onNewMeal(if (mode == CalMode.DAY) date else LocalDate.now()) },
-                icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("Add meal") },
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallFloatingActionButton(
+                    onClick = { onNewMeal(addDate, false) },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) { Icon(Icons.Default.Edit, "Add without photo", tint = MaterialTheme.colorScheme.primary) }
+                GradientButton(
+                    if (addDate.isAfter(LocalDate.now())) "Plan a meal" else "Snap a meal",
+                    onClick = { onNewMeal(addDate, !addDate.isAfter(LocalDate.now())) },
+                    leading = if (addDate.isAfter(LocalDate.now())) "📅" else "📸",
+                )
+            }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                CalMode.entries.forEachIndexed { i, m ->
-                    SegmentedButton(
-                        selected = i == modeIdx,
-                        onClick = { modeIdx = i },
-                        shape = SegmentedButtonDefaults.itemShape(i, CalMode.entries.size),
-                    ) { Text(m.label) }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { dayEpoch = step(mode, date, -1).toEpochDay() }) {
+            GameHeader("Diary", onTrophies, onSettings)
+            ModeTabs(modeIdx) { modeIdx = it }
+            val (t1, t2) = title(mode, date)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalIconButton(onClick = { dayEpoch = step(mode, date, -1).toEpochDay() }, colors = arrowColors()) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous")
                 }
-                TextButton(onClick = { dayEpoch = LocalDate.now().toEpochDay() }, modifier = Modifier.weight(1f)) {
-                    Text(
-                        title(mode, date), style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                    )
+                Column(
+                    Modifier.weight(1f).clip(CircleShape).clickable { dayEpoch = LocalDate.now().toEpochDay() },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(t1, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    if (t2 != null) Text(t2, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { dayEpoch = step(mode, date, 1).toEpochDay() }) {
+                FilledTonalIconButton(onClick = { dayEpoch = step(mode, date, 1).toEpochDay() }, colors = arrowColors()) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next")
                 }
             }
@@ -174,12 +170,43 @@ fun CalendarScreen(onOpenMeal: (Long) -> Unit, onNewMeal: (LocalDate) -> Unit) {
                 },
             ) {
                 when (mode) {
-                    CalMode.DAY -> DayView(date, meals, totals[date], prefs, onOpenMeal, markEaten)
-                    CalMode.WEEK -> WeekView(start, meals, totals, prefs) { goTo(CalMode.DAY, it) }
-                    CalMode.MONTH -> MonthView(start, totals, prefs) { goTo(CalMode.DAY, it) }
-                    CalMode.YEAR -> YearView(start, totals, prefs) { goTo(CalMode.MONTH, it) }
+                    CalMode.DAY -> DayView(date, meals, game, onOpenMeal, markEaten)
+                    CalMode.WEEK -> WeekView(start, meals, game) { goTo(CalMode.DAY, it) }
+                    CalMode.MONTH -> MonthView(start, game) { goTo(CalMode.DAY, it) }
+                    CalMode.YEAR -> YearView(start, game) { goTo(CalMode.MONTH, it) }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun arrowColors() = IconButtonDefaults.filledTonalIconButtonColors(
+    containerColor = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+)
+
+@Composable
+private fun ModeTabs(selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp),
+    ) {
+        CalMode.entries.forEachIndexed { i, m ->
+            val sel = i == selected
+            Box(
+                Modifier.weight(1f).clip(CircleShape)
+                    .then(if (sel) Modifier.background(Brand.hero) else Modifier)
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    m.label, style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+

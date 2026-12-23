@@ -34,6 +34,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +56,8 @@ import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.ai.OpenAiClient
 import com.shmallo.fooddiary.backup.Backup
 import com.shmallo.fooddiary.notify.Notifier
+import com.shmallo.fooddiary.stats.KCAL_PER_KG
+import com.shmallo.fooddiary.stats.MIN_HEALTHY_KCAL
 import com.shmallo.fooddiary.util.dayTitle
 import com.shmallo.fooddiary.util.kcal
 import kotlinx.coroutines.launch
@@ -64,7 +68,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings = Graph.settings
@@ -85,7 +89,16 @@ fun SettingsScreen() {
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pendingImport = uri }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { pad ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { pad ->
         Column(
             Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -144,10 +157,14 @@ fun SettingsScreen() {
             TextButton(onClick = { showCalc = true }) { Text("Not sure? Calculate it") }
             IntField("Daily deficit goal (kcal under maintenance)", p.goalDeficit) { v -> settings.update { it.copy(goalDeficit = v) } }
             Text(
-                "Daily target: ${p.target.kcal()} kcal · about ${(p.goalDeficit * 7.0 / p.kcalPerKg * 1000).roundToInt()} g of fat per week",
+                "Daily target: ${p.target.kcal()} kcal · about ${(p.goalDeficit * 7.0 / KCAL_PER_KG * 1000).roundToInt()} g of fat per week",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            IntField("kcal per kg of fat", p.kcalPerKg) { v -> settings.update { it.copy(kcalPerKg = v.coerceAtLeast(1000)) } }
+            Text(
+                "Progress uses ${KCAL_PER_KG.kcal()} kcal = 1 kg of body fat. Days under ${MIN_HEALTHY_KCAL.kcal()} kcal never count as goal days. " +
+                    "Set your goal weight on the Weight tab.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Count progress from", Modifier.weight(1f))
                 AssistChip(onClick = { showStart = true }, label = { Text(p.startDate.format(dayTitle)) })
