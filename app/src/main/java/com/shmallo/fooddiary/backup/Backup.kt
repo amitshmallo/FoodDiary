@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.data.Meal
+import com.shmallo.fooddiary.data.MenuItem
 import com.shmallo.fooddiary.data.Training
 import com.shmallo.fooddiary.data.WeightEntry
 import com.shmallo.fooddiary.util.Photos
@@ -16,7 +17,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** Whole-diary backup as one .zip: meals.json (meals, weights, trainings) + photos/. */
+/** Whole-diary backup as one .zip: meals.json (meals, weights, trainings, menu) + photos/. */
 object Backup {
     suspend fun export(ctx: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
         val meals = Graph.db.meals().all()
@@ -29,7 +30,10 @@ object Backup {
         val trainings = Graph.db.trainings().all()
         val tArr = JSONArray()
         trainings.forEach { tArr.put(trainingJson(it)) }
-        val root = JSONObject().put("version", 3).put("meals", arr).put("weights", weights).put("trainings", tArr)
+        val mArr = JSONArray()
+        Graph.db.menu().all().forEach { mArr.put(menuJson(it)) }
+        val root = JSONObject().put("version", 4).put("meals", arr).put("weights", weights).put("trainings", tArr)
+            .put("menu", mArr)
             .put("goalWeightKg", Graph.settings.value.goalWeightKg)
         ctx.contentResolver.openOutputStream(uri)?.use { os ->
             ZipOutputStream(os).use { zip ->
@@ -79,6 +83,9 @@ object Backup {
         val tIn = root.optJSONArray("trainings") ?: JSONArray() // v1/v2 backups have none
         val trainings = (0 until tIn.length()).map { trainingFrom(tIn.getJSONObject(it)) }
 
+        val menuIn = root.optJSONArray("menu") // older backups have none: keep her current menu then
+        val menu = menuIn?.let { a -> (0 until a.length()).map { menuFrom(a.getJSONObject(it)) } }
+
         val dao = Graph.db.meals()
         dao.deleteAll()
         Photos.dir(ctx).listFiles()?.forEach { it.delete() }
@@ -88,6 +95,10 @@ object Backup {
         Graph.db.weights().insertAll(weights)
         Graph.db.trainings().deleteAll()
         Graph.db.trainings().insertAll(trainings)
+        if (menu != null) {
+            Graph.db.menu().deleteAll()
+            Graph.db.menu().insertAll(menu)
+        }
         if (root.has("goalWeightKg")) Graph.settings.update { it.copy(goalWeightKg = root.getDouble("goalWeightKg")) }
         tmp.deleteRecursively()
         meals.size
@@ -125,4 +136,20 @@ object Backup {
         photoPath = if (o.isNull("photoPath") || !o.has("photoPath")) null else o.getString("photoPath").takeIf(Photos::isStoredName),
         note = o.optString("note"), createdAt = o.optLong("createdAt", System.currentTimeMillis()),
     )
+
+    private fun menuJson(m: MenuItem) = JSONObject().apply {
+        put("id", m.id); put("name", m.name); put("description", m.description)
+        putOpt("weightGrams", m.weightGrams); put("calories", m.calories)
+        putOpt("protein", m.protein); putOpt("carbs", m.carbs); putOpt("fat", m.fat); put("createdAt", m.createdAt)
+    }
+
+    private fun menuFrom(o: JSONObject): MenuItem {
+        fun d(k: String) = if (o.has(k) && !o.isNull(k)) o.getDouble(k) else null
+        return MenuItem(
+            id = o.optLong("id"), name = o.optString("name").take(80), description = o.optString("description"),
+            weightGrams = d("weightGrams"), calories = d("calories") ?: 0.0,
+            protein = d("protein"), carbs = d("carbs"), fat = d("fat"),
+            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+        )
+    }
 }

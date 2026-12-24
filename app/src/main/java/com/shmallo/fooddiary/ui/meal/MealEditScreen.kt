@@ -69,11 +69,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.shmallo.fooddiary.Graph
 import com.shmallo.fooddiary.ai.OpenAiClient
 import com.shmallo.fooddiary.data.AiState
 import com.shmallo.fooddiary.data.Meal
+import com.shmallo.fooddiary.data.MenuItem
+import com.shmallo.fooddiary.stats.Portion
 import com.shmallo.fooddiary.notify.Jobs
 import com.shmallo.fooddiary.notify.Notifier
 import com.shmallo.fooddiary.ui.GradientButton
@@ -98,7 +101,15 @@ private fun Long.toLocalDateTime(): LocalDateTime = LocalDateTime.ofInstant(Inst
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, onDone: () -> Unit) {
+fun MealEditScreen(
+    mealId: Long,
+    epochDay: Long,
+    autoCamera: Boolean = false,
+    /** if set: a new meal prefilled from this one ("Duplicate") */
+    copyFromId: Long = 0,
+    onDuplicate: (Long) -> Unit = {},
+    onDone: () -> Unit,
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val dao = Graph.db.meals()
@@ -123,6 +134,48 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
     var planned by rememberSaveable { mutableStateOf(ts > System.currentTimeMillis()) }
     var aiNote by rememberSaveable { mutableStateOf<String?>(null) }
     var captureUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var copied by rememberSaveable { mutableStateOf(copyFromId == 0L) }
+
+    // The nutrition "as given" (from the saved meal, AI, menu, a duplicate or her own typing) and the
+    // weight it belongs to. Changing the weight rescales from this, so typing never compounds rounding.
+    var baseW by rememberSaveable { mutableStateOf<Double?>(null) }
+    var baseK by rememberSaveable { mutableStateOf<Double?>(null) }
+    var baseP by rememberSaveable { mutableStateOf<Double?>(null) }
+    var baseC by rememberSaveable { mutableStateOf<Double?>(null) }
+    var baseF by rememberSaveable { mutableStateOf<Double?>(null) }
+    fun setBase(w: Double?, k: Double?, p: Double?, c: Double?, f: Double?) {
+        baseW = w?.takeIf { it > 0 }; baseK = k; baseP = p; baseC = c; baseF = f
+    }
+    /** She typed a nutrient herself: those numbers now belong to the current weight. */
+    fun rebase() = setBase(weight.num(), kcal.num(), protein.num(), carbs.num(), fat.num())
+    fun showPortion(x: Portion) {
+        kcal = x.kcal.field(); protein = x.protein.field(); carbs = x.carbs.field(); fat = x.fat.field()
+    }
+    fun basePortion(): Portion? = baseK?.let { Portion(name, description, baseW, it, baseP, baseC, baseF) }
+    fun onWeightChange(text: String) {
+        weight = text
+        val w = text.num() ?: return
+        val b = basePortion() ?: return
+        if (b.grams != null && w > 0) showPortion(b.scaledTo(w))
+    }
+    /** Fill in a known food (menu item or past meal), scaled to her weight if she already typed one. */
+    fun applyPortion(x: Portion) {
+        if (name.isBlank()) name = x.name
+        if (description.isBlank()) description = x.description
+        setBase(x.grams, x.kcal, x.protein, x.carbs, x.fat)
+        val w = weight.num()
+        if (w != null && w > 0 && x.grams != null) {
+            showPortion(x.scaledTo(w))
+        } else {
+            weight = x.grams.field()
+            showPortion(x)
+        }
+        aiNote = null
+    }
+
+    val menu by remember { Graph.db.menu().allFlow() }.collectAsStateWithLifecycle(emptyList())
+    var showMenu by remember { mutableStateOf(false) }
+    var menuMsg by remember { mutableStateOf<String?>(null) }
 
     var original by remember { mutableStateOf<Meal?>(null) }
     var analyzing by remember { mutableStateOf(false) }
@@ -141,8 +194,23 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             kcal = m.calories.field(); protein = m.protein.field(); carbs = m.carbs.field(); fat = m.fat.field()
             planned = m.planned; aiNote = m.aiNote
             if (m.aiState == AiState.ERROR) aiError = m.aiNote
+            setBase(m.weightGrams, m.calories, m.protein, m.carbs, m.fat)
             loaded = true
         }
+    }
+
+    // "Duplicate": same food, nutrition and a copy of the photo; the time is now (or the chosen day)
+    LaunchedEffect(copyFromId) {
+        if (copied) return@LaunchedEffect
+        val src = dao.get(copyFromId)
+        if (src != null) {
+            description = src.description; weight = src.weightGrams.field(); name = src.name ?: ""
+            kcal = src.calories.field(); protein = src.protein.field(); carbs = src.carbs.field(); fat = src.fat.field()
+            aiNote = src.aiNote
+            setBase(src.weightGrams, src.calories, src.protein, src.carbs, src.fat)
+            photo = Photos.copy(ctx, src.photoPath)
+        }
+        copied = true
     }
 
     fun setPhoto(new: String?) {
@@ -199,6 +267,7 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             val n = OpenAiClient.analyze(p.apiKey, p.model, Photos.fileOrNull(ctx, photo), description, weight.num())
             if (name.isBlank()) name = n.name
             kcal = n.calories.field(); protein = n.protein.field(); carbs = n.carbs.field(); fat = n.fat.field()
+            setBase(weight.num(), n.calories, n.protein, n.carbs, n.fat)
             aiNote = n.note
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -238,7 +307,22 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
         onDone()
     }
 
+    fun saveToMenu() = scope.launch {
+        val k = kcal.num() ?: return@launch
+        val title = name.trim().ifBlank { description.trim().take(40) }
+        if (title.isBlank()) return@launch
+        val item = MenuItem(
+            name = title, description = description.trim(), weightGrams = weight.num(),
+            calories = k, protein = protein.num(), carbs = carbs.num(), fat = fat.num(),
+        )
+        val menuDao = Graph.db.menu()
+        val existing = menuDao.byName(title)
+        if (existing != null) menuDao.update(item.copy(id = existing.id, createdAt = existing.createdAt)) else menuDao.insert(item)
+        menuMsg = if (existing != null) "⭐ Updated \"$title\" in your menu" else "⭐ Saved \"$title\" to your menu"
+    }
+
     val dateTime = ts.toLocalDateTime()
+    val isNew = mealId == 0L
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -248,7 +332,7 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
                 navigationIcon = {
                     IconButton(onClick = { discard() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
-                title = { Text(if (mealId == 0L) "New meal" else "Edit meal") },
+                title = { Text(if (copyFromId != 0L) "Duplicate meal" else if (mealId == 0L) "New meal" else "Edit meal") },
                 actions = {
                     if (mealId != 0L) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
                     TextButton(onClick = { save() }, enabled = loaded && !busyPhoto) { Text("Save") }
@@ -260,6 +344,12 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isNew) {
+                FilledTonalButton(onClick = { showMenu = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("📋  From my menu" + if (menu.isNotEmpty()) " (${menu.size})" else "", style = MaterialTheme.typography.titleSmall)
+                }
+            }
+
             // ---- photo
             val shape = RoundedCornerShape(16.dp)
             if (photo != null) {
@@ -301,12 +391,42 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
                 placeholder = { Text("e.g. 2 slices whole-wheat toast, half an avocado, 1 fried egg") },
                 minLines = 3, modifier = Modifier.fillMaxWidth(),
             )
+            // ---- "you had this before": known foods matching what she's typing
+            val history = Graph.game.collectAsStateWithLifecycle().value.meals
+            val query = description.ifBlank { name }
+            val showSuggestions = isNew && kcal.isBlank()
+            val suggestions = remember(query, menu, history, showSuggestions) {
+                if (showSuggestions) Portion.suggestions(query, menu, history) else emptyList()
+            }
+            if (suggestions.isNotEmpty()) {
+                Text("Had this before? Tap to fill in:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                suggestions.forEach { x ->
+                    AssistChip(
+                        onClick = { applyPortion(x) },
+                        label = {
+                            Text(
+                                (if (x.fromMenu) "⭐ " else "🕘 ") + x.name +
+                                    (x.grams?.let { " · ${it.roundToInt()} g" } ?: "") + " · ${x.kcal.roundToInt()} kcal",
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
             OutlinedTextField(
-                value = weight, onValueChange = { weight = it },
+                value = weight, onValueChange = { onWeightChange(it) },
                 label = { Text("Weight eaten (grams)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
+            val bw = baseW
+            val bk = baseK
+            if (bw != null && bk != null) {
+                Text(
+                    "⚖️ Nutrition follows the weight: ${bk.roundToInt()} kcal per ${bw.roundToInt()} g (${(bk * 100 / bw).roundToInt()} kcal / 100 g)",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AssistChip(
@@ -359,12 +479,26 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             aiNote?.let { Text("AI: $it", style = MaterialTheme.typography.bodySmall, fontStyle = FontStyle.Italic) }
 
             OutlinedTextField(name, { name = it }, label = { Text("Dish name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            NumberField("Calories (kcal)", kcal, Modifier.fillMaxWidth()) { kcal = it }
+            NumberField("Calories (kcal)", kcal, Modifier.fillMaxWidth()) { kcal = it; rebase() }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumberField("Protein g", protein, Modifier.weight(1f)) { protein = it }
-                NumberField("Carbs g", carbs, Modifier.weight(1f)) { carbs = it }
-                NumberField("Fat g", fat, Modifier.weight(1f)) { fat = it }
+                NumberField("Protein g", protein, Modifier.weight(1f)) { protein = it; rebase() }
+                NumberField("Carbs g", carbs, Modifier.weight(1f)) { carbs = it; rebase() }
+                NumberField("Fat g", fat, Modifier.weight(1f)) { fat = it; rebase() }
             }
+
+            // ---- duplicate / save to menu
+            val canMenu = kcal.num() != null && (name.isNotBlank() || description.isNotBlank())
+            if (!isNew || canMenu) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (!isNew) {
+                        OutlinedButton(onClick = { onDuplicate(mealId) }, modifier = Modifier.weight(1f).height(52.dp)) { Text("📋 Duplicate") }
+                    }
+                    if (canMenu) {
+                        OutlinedButton(onClick = { saveToMenu() }, modifier = Modifier.weight(1f).height(52.dp)) { Text("⭐ Save to menu") }
+                    }
+                }
+            }
+            menuMsg?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
             Spacer(Modifier.height(40.dp))
         }
     }
@@ -401,6 +535,14 @@ fun MealEditScreen(mealId: Long, epochDay: Long, autoCamera: Boolean = false, on
             },
             dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } },
             text = { TimePicker(state) },
+        )
+    }
+    if (showMenu) {
+        MenuSheet(
+            items = menu,
+            onPick = { item -> applyPortion(Portion.of(item)); showMenu = false },
+            onDelete = { item -> scope.launch { Graph.db.menu().delete(item) } },
+            onDismiss = { showMenu = false },
         )
     }
     if (confirmDelete) {

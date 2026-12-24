@@ -78,6 +78,14 @@ object Photos {
         name
     }
 
+    /** Copies a stored photo to a new file (so a duplicated meal owns its own photo). Null if there's nothing to copy. */
+    suspend fun copy(ctx: Context, name: String?): String? = withContext(Dispatchers.IO) {
+        val src = fileOrNull(ctx, name)?.takeIf { it.exists() } ?: return@withContext null
+        val out = "${UUID.randomUUID()}.jpg"
+        src.copyTo(file(ctx, out))
+        out
+    }
+
     fun delete(ctx: Context, name: String?) {
         if (name != null && isSafeName(name)) file(ctx, name).delete()
     }

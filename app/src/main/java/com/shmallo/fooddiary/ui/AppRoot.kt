@@ -151,17 +151,21 @@ fun AppRoot() {
             composable("progress") { ProgressScreen(onSettings = openSettings) }
             composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
             composable(
-                "meal/{id}?day={day}&camera={camera}",
+                "meal/{id}?day={day}&camera={camera}&copy={copy}",
                 arguments = listOf(
                     navArgument("id") { type = NavType.LongType },
                     navArgument("day") { type = NavType.LongType; defaultValue = 0L },
                     navArgument("camera") { type = NavType.BoolType; defaultValue = false },
+                    navArgument("copy") { type = NavType.LongType; defaultValue = 0L },
                 ),
             ) { entry ->
                 MealEditScreen(
                     mealId = entry.arguments?.getLong("id") ?: 0L,
                     epochDay = entry.arguments?.getLong("day") ?: 0L,
                     autoCamera = entry.arguments?.getBoolean("camera") ?: false,
+                    copyFromId = entry.arguments?.getLong("copy") ?: 0L,
+                    // the duplicate replaces the meal being viewed, so Save/Back returns to where she came from
+                    onDuplicate = { id -> nav.popBackStack(); nav.navigate("meal/0?copy=$id") },
                     onDone = { nav.popBackStack() },
                 )
             }

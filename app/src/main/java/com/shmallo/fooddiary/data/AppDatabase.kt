@@ -50,11 +50,12 @@ interface MealDao {
  * IMPORTANT for updates: if you change [Meal], bump `version` and add a Migration.
  * Never use fallbackToDestructiveMigration, it would wipe her diary.
  */
-@Database(entities = [Meal::class, WeightEntry::class, Training::class], version = 3, exportSchema = true)
+@Database(entities = [Meal::class, WeightEntry::class, Training::class, MenuItem::class], version = 4, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun meals(): MealDao
     abstract fun weights(): WeightDao
     abstract fun trainings(): TrainingDao
+    abstract fun menu(): MenuDao
 
     companion object {
         /** 1.0.x -> 1.1.0: adds weight tracking. Existing meals are untouched. */
@@ -79,9 +80,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 1.2.x -> 1.3.0: adds her saved menu. Only creates a new table; existing data is untouched. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `menu_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `weightGrams` REAL, `calories` REAL NOT NULL, " +
+                        "`protein` REAL, `carbs` REAL, `fat` REAL, `createdAt` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "food_diary.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

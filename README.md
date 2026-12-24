@@ -18,6 +18,14 @@ Five tabs: **Gallery · Training · Calendar (home, the big middle button) · We
   - Days are colored: ⭐ on goal, under maintenance, over maintenance, very low; 💪 marks training days.
 - **Meal entry**: photo, description, weight in grams, date and time. **Estimate with AI** fills in name, kcal,
   protein, carbs and fat; or just save and a background job asks the AI when there's internet.
+  - **Nutrition follows the weight**: once a meal has a weight and calories, changing the grams rescales
+    kcal and macros (hummus 200 g → 100 g halves everything). Typing a macro by hand makes that the new base.
+  - **📋 Duplicate** (on any saved meal) opens a copy with the same description, nutrition and photo,
+    set to now: change the time, or turn on Planned for a future meal.
+  - **⭐ Save to menu / 📋 From my menu**: save foods she eats often, then add one in a tap from a new meal.
+    If she already typed a weight, the menu item is scaled to it.
+  - **"Had this before?"**: while typing a new meal, matching menu items and past meals are suggested
+    and fill everything in with one tap.
 - **Gallery**: every food photo with kcal and macros printed on it; **Snap a meal** opens the camera.
 - **Training**: workout type (chips or her own), date/time, duration, **calories burned from her watch**,
   optional photo, notes. The tab shows this week's burn, training days, totals and the workout list.
@@ -31,7 +39,7 @@ Five tabs: **Gallery · Training · Calendar (home, the big middle button) · We
   pause until next month. Prices are built in per model (list prices, may change) and can be edited.
 - **Notifications**: every ½ kg of fat burned, every kg down on the scale, goal weight reached, goal streaks,
   a morning summary of yesterday, an evening log reminder, and a weekly weigh-in nudge.
-- **Backup / Restore** of meals, workouts, photos, weigh-ins and goal weight to a single `.zip` (Settings).
+- **Backup / Restore** of meals, workouts, photos, weigh-ins, menu and goal weight to a single `.zip` (Settings).
 
 ### Rules that keep it healthy
 
@@ -88,7 +96,7 @@ manager or a private cloud folder.
 ### Changing the database
 
 If you change `Meal`, `WeightEntry` or `Training` (add a column etc.), bump the `version` in `AppDatabase` and add
-a Room `Migration` (see `MIGRATION_1_2` for weights in 1.1.0, `MIGRATION_2_3` for trainings in 1.2.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
+a Room `Migration` (see `MIGRATION_1_2` for weights in 1.1.0, `MIGRATION_2_3` for trainings in 1.2.0, `MIGRATION_3_4` for the menu in 1.3.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
 exported to `app/schemas/` so migrations can be tested.
 
 ## Development
