@@ -22,8 +22,11 @@ Five tabs: **Gallery · Training · Calendar (home, the big middle button) · We
     kcal and macros (hummus 200 g → 100 g halves everything). Typing a macro by hand makes that the new base.
   - **📋 Duplicate** (on any saved meal) opens a copy with the same description, nutrition and photo,
     set to now: change the time, or turn on Planned for a future meal.
-  - **⭐ Save to menu / 📋 From my menu**: save foods she eats often, then add one in a tap from a new meal.
-    If she already typed a weight, the menu item is scaled to it.
+  - **⭐ Save to menu / 📋 From my menu**: save foods she eats often (with a copy of the photo), then add one
+    from a full-screen, searchable menu. Everything stays editable; if she already typed a weight, the item
+    is scaled to it.
+  - **➕ Ate something else with it?**: add another menu item, or describe the extra ("hot chocolate") and
+    let AI estimate just that part or type its kcal. Calories, macros and grams add up.
   - **"Had this before?"**: while typing a new meal, matching menu items and past meals are suggested
     and fill everything in with one tap.
 - **Gallery**: every food photo with kcal and macros printed on it; **Snap a meal** opens the camera.
@@ -96,7 +99,7 @@ manager or a private cloud folder.
 ### Changing the database
 
 If you change `Meal`, `WeightEntry` or `Training` (add a column etc.), bump the `version` in `AppDatabase` and add
-a Room `Migration` (see `MIGRATION_1_2` for weights in 1.1.0, `MIGRATION_2_3` for trainings in 1.2.0, `MIGRATION_3_4` for the menu in 1.3.0). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
+a Room `Migration` (see `MIGRATION_1_2` for weights in 1.1.0, `MIGRATION_2_3` for trainings in 1.2.0, `MIGRATION_3_4` + `MIGRATION_4_5` for the menu and its photos in 1.3). Never use `fallbackToDestructiveMigration()`: it would wipe her diary. Schemas are
 exported to `app/schemas/` so migrations can be tested.
 
 ## Development

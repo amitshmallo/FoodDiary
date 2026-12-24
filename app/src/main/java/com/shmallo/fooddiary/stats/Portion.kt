@@ -26,6 +26,22 @@ data class Portion(
         return copy(grams = toGrams, kcal = kcal * f, protein = protein?.times(f), carbs = carbs?.times(f), fat = fat?.times(f))
     }
 
+    /**
+     * This plus [other] as one meal ("eggs on toast" + "hot chocolate"): calories and macros add up,
+     * and the weight only if both are known (otherwise it's unknown, so nothing rescales wrongly).
+     */
+    operator fun plus(other: Portion): Portion {
+        fun sum(a: Double?, b: Double?) = if (a == null && b == null) null else (a ?: 0.0) + (b ?: 0.0)
+        fun join(a: String, b: String, sep: String) = listOf(a.trim(), b.trim()).filter { it.isNotEmpty() }.joinToString(sep)
+        return Portion(
+            name = join(name, other.name, " + "),
+            description = join(description, other.description.ifBlank { other.name }, "\n+ "),
+            grams = if (grams != null && other.grams != null) grams + other.grams else null,
+            kcal = kcal + other.kcal,
+            protein = sum(protein, other.protein), carbs = sum(carbs, other.carbs), fat = sum(fat, other.fat),
+        )
+    }
+
     val kcalPer100g: Double? get() = grams?.takeIf { it > 0 }?.let { kcal * 100 / it }
 
     companion object {

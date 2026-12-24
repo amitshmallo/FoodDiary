@@ -30,8 +30,9 @@ object Backup {
         val trainings = Graph.db.trainings().all()
         val tArr = JSONArray()
         trainings.forEach { tArr.put(trainingJson(it)) }
+        val menu = Graph.db.menu().all()
         val mArr = JSONArray()
-        Graph.db.menu().all().forEach { mArr.put(menuJson(it)) }
+        menu.forEach { mArr.put(menuJson(it)) }
         val root = JSONObject().put("version", 4).put("meals", arr).put("weights", weights).put("trainings", tArr)
             .put("menu", mArr)
             .put("goalWeightKg", Graph.settings.value.goalWeightKg)
@@ -40,7 +41,7 @@ object Backup {
                 zip.putNextEntry(ZipEntry("meals.json"))
                 zip.write(root.toString().toByteArray())
                 zip.closeEntry()
-                (meals.mapNotNull { it.photoPath } + trainings.mapNotNull { it.photoPath }).distinct().filter(Photos::isSafeName).forEach { name ->
+                (meals.mapNotNull { it.photoPath } + trainings.mapNotNull { it.photoPath } + menu.mapNotNull { it.photoPath }).distinct().filter(Photos::isSafeName).forEach { name ->
                     val f = Photos.file(ctx, name)
                     if (f.exists()) {
                         zip.putNextEntry(ZipEntry("photos/$name"))
@@ -86,6 +87,12 @@ object Backup {
         val menuIn = root.optJSONArray("menu") // older backups have none: keep her current menu then
         val menu = menuIn?.let { a -> (0 until a.length()).map { menuFrom(a.getJSONObject(it)) } }
 
+        // an older backup has no menu: she keeps her current menu, so keep its photos too
+        if (menu == null) {
+            Graph.db.menu().all().mapNotNull { it.photoPath }.filter(Photos::isStoredName).forEach { name ->
+                Photos.file(ctx, name).takeIf { it.exists() }?.let { f -> f.renameTo(File(tmp, name)) }
+            }
+        }
         val dao = Graph.db.meals()
         dao.deleteAll()
         Photos.dir(ctx).listFiles()?.forEach { it.delete() }
@@ -141,6 +148,7 @@ object Backup {
         put("id", m.id); put("name", m.name); put("description", m.description)
         putOpt("weightGrams", m.weightGrams); put("calories", m.calories)
         putOpt("protein", m.protein); putOpt("carbs", m.carbs); putOpt("fat", m.fat); put("createdAt", m.createdAt)
+        putOpt("photoPath", m.photoPath)
     }
 
     private fun menuFrom(o: JSONObject): MenuItem {
@@ -150,6 +158,7 @@ object Backup {
             weightGrams = d("weightGrams"), calories = d("calories") ?: 0.0,
             protein = d("protein"), carbs = d("carbs"), fat = d("fat"),
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+            photoPath = if (o.isNull("photoPath") || !o.has("photoPath")) null else o.getString("photoPath").takeIf(Photos::isStoredName),
         )
     }
 }

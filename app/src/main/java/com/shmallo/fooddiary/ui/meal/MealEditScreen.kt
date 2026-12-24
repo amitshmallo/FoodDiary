@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -172,10 +174,27 @@ fun MealEditScreen(
         }
         aiNote = null
     }
+    /** The meal so far, as one portion (null until it has calories). */
+    fun currentPortion(): Portion? = kcal.num()?.let {
+        Portion(name, description, weight.num(), it, protein.num(), carbs.num(), fat.num())
+    }
+    /** Something else she had with it ("+ hot chocolate"): add its calories and macros on top. */
+    fun addPortion(x: Portion) {
+        val cur = currentPortion() ?: return applyPortion(x)
+        val sum = cur + x
+        name = sum.name; description = sum.description; weight = sum.grams.field()
+        showPortion(sum)
+        setBase(sum.grams, sum.kcal, sum.protein, sum.carbs, sum.fat)
+        aiNote = null
+    }
 
     val menu by remember { Graph.db.menu().allFlow() }.collectAsStateWithLifecycle(emptyList())
-    var showMenu by remember { mutableStateOf(false) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
+    var menuAdds by rememberSaveable { mutableStateOf(false) } // menu opened to add on top of the meal
     var menuMsg by remember { mutableStateOf<String?>(null) }
+    var showExtra by remember { mutableStateOf(false) }
+    fun openMenu() { menuAdds = kcal.num() != null; showMenu = true }
+    val scroll = rememberScrollState()
 
     var original by remember { mutableStateOf<Meal?>(null) }
     var analyzing by remember { mutableStateOf(false) }
@@ -317,12 +336,38 @@ fun MealEditScreen(
         )
         val menuDao = Graph.db.menu()
         val existing = menuDao.byName(title)
-        if (existing != null) menuDao.update(item.copy(id = existing.id, createdAt = existing.createdAt)) else menuDao.insert(item)
+        // the menu keeps its own copy of the photo, so deleting the meal never breaks the menu
+        val menuPhoto = Photos.copy(ctx, photo) ?: existing?.photoPath
+        if (menuPhoto != existing?.photoPath) Photos.delete(ctx, existing?.photoPath)
+        if (existing != null) {
+            menuDao.update(item.copy(id = existing.id, createdAt = existing.createdAt, photoPath = menuPhoto))
+        } else {
+            menuDao.insert(item.copy(photoPath = menuPhoto))
+        }
         menuMsg = if (existing != null) "⭐ Updated \"$title\" in your menu" else "⭐ Saved \"$title\" to your menu"
     }
 
     val dateTime = ts.toLocalDateTime()
     val isNew = mealId == 0L
+
+    if (showMenu) {
+        MenuScreen(
+            items = menu,
+            adding = menuAdds,
+            onPick = { item ->
+                val x = Portion.of(item)
+                if (menuAdds) {
+                    addPortion(x); menuMsg = "➕ Added \"${item.name}\" to this meal"
+                } else {
+                    applyPortion(x); menuMsg = "📋 \"${item.name}\" from your menu: change anything you like"
+                }
+                showMenu = false
+            },
+            onDelete = { item -> scope.launch { Graph.db.menu().delete(item); Photos.delete(ctx, item.photoPath) } },
+            onBack = { showMenu = false },
+        )
+        return
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -341,11 +386,11 @@ fun MealEditScreen(
         },
     ) { pad ->
         Column(
-            Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (isNew) {
-                FilledTonalButton(onClick = { showMenu = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                FilledTonalButton(onClick = { openMenu() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text("📋  From my menu" + if (menu.isNotEmpty()) " (${menu.size})" else "", style = MaterialTheme.typography.titleSmall)
                 }
             }
@@ -486,6 +531,25 @@ fun MealEditScreen(
                 NumberField("Fat g", fat, Modifier.weight(1f)) { fat = it; rebase() }
             }
 
+            // ---- "ate something else with it?": add from the menu or describe it, on top of what's here
+            if (kcal.num() != null) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("➕ Ate something else with it?", style = MaterialTheme.typography.titleSmall)
+                        Text("Add it on top: the calories and macros add up.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { menuAdds = true; showMenu = true }, enabled = menu.isNotEmpty(),
+                                modifier = Modifier.weight(1f)) { Text("📋 From menu") }
+                            OutlinedButton(onClick = { showExtra = true }, modifier = Modifier.weight(1f)) { Text("✏️ Describe it") }
+                        }
+                    }
+                }
+            }
+
             // ---- duplicate / save to menu
             val canMenu = kcal.num() != null && (name.isNotBlank() || description.isNotBlank())
             if (!isNew || canMenu) {
@@ -537,12 +601,11 @@ fun MealEditScreen(
             text = { TimePicker(state) },
         )
     }
-    if (showMenu) {
-        MenuSheet(
-            items = menu,
-            onPick = { item -> applyPortion(Portion.of(item)); showMenu = false },
-            onDelete = { item -> scope.launch { Graph.db.menu().delete(item) } },
-            onDismiss = { showMenu = false },
+    if (showExtra) {
+        AddExtraDialog(
+            hasAi = prefs.apiKey.isNotBlank(),
+            onAdd = { x -> addPortion(x); menuMsg = "➕ Added \"${x.name}\" to this meal"; showExtra = false },
+            onDismiss = { showExtra = false },
         )
     }
     if (confirmDelete) {
@@ -573,3 +636,72 @@ private fun NumberField(label: String, value: String, modifier: Modifier, onChan
     )
 }
 
+
+/**
+ * "+ hot chocolate": she describes the extra thing and either lets the AI estimate just that,
+ * or types its calories herself. The result is added on top of the meal.
+ */
+@Composable
+private fun AddExtraDialog(hasAi: Boolean, onAdd: (Portion) -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var what by rememberSaveable { mutableStateOf("") }
+    var grams by rememberSaveable { mutableStateOf("") }
+    var kcal by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun estimate() = scope.launch {
+        busy = true; error = null
+        try {
+            val p = Graph.settings.value
+            val g = grams.num()
+            val n = OpenAiClient.analyze(p.apiKey, p.model, null, what.trim(), g)
+            onAdd(Portion(n.name.ifBlank { what.trim() }, what.trim(), g, n.calories, n.protein, n.carbs, n.fat))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            error = e.message ?: "AI request failed"
+        } finally {
+            busy = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("➕ Add to this meal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = what, onValueChange = { what = it }, label = { Text("What else did you have?") },
+                    placeholder = { Text("e.g. hot chocolate, 1 mug") }, modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberField("Grams (optional)", grams, Modifier.weight(1f)) { grams = it }
+                    NumberField("kcal (if you know)", kcal, Modifier.weight(1f)) { kcal = it }
+                }
+                if (busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text("  ✨ Estimating…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else if (hasAi && kcal.isBlank()) {
+                    Text("Leave kcal empty and AI estimates it.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (!hasAi && kcal.isBlank()) {
+                    Text("Type its calories (AI needs an API key in Settings).", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            val typed = kcal.num()
+            if (typed != null) {
+                TextButton(onClick = { onAdd(Portion(what.trim(), what.trim(), grams.num(), typed, null, null, null)) },
+                    enabled = what.isNotBlank()) { Text("Add") }
+            } else {
+                TextButton(onClick = { estimate() }, enabled = hasAi && what.isNotBlank() && !busy) { Text("✨ Estimate & add") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
+}

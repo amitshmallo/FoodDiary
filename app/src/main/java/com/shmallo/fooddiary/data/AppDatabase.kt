@@ -50,7 +50,7 @@ interface MealDao {
  * IMPORTANT for updates: if you change [Meal], bump `version` and add a Migration.
  * Never use fallbackToDestructiveMigration, it would wipe her diary.
  */
-@Database(entities = [Meal::class, WeightEntry::class, Training::class, MenuItem::class], version = 4, exportSchema = true)
+@Database(entities = [Meal::class, WeightEntry::class, Training::class, MenuItem::class], version = 5, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun meals(): MealDao
     abstract fun weights(): WeightDao
@@ -91,9 +91,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** 1.3.0: menu items can keep a photo of the dish. Adds one nullable column; nothing else changes. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `menu_items` ADD COLUMN `photoPath` TEXT")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "food_diary.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

@@ -21,6 +21,8 @@ data class MenuItem(
     val carbs: Double? = null,
     val fat: Double? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** the menu's own copy of a photo of the dish (photos/<uuid>.jpg), if she had one */
+    val photoPath: String? = null,
 )
 
 @Dao
