@@ -227,13 +227,13 @@ fun MealEditScreen(
             kcal = src.calories.field(); protein = src.protein.field(); carbs = src.carbs.field(); fat = src.fat.field()
             aiNote = src.aiNote
             setBase(src.weightGrams, src.calories, src.protein, src.carbs, src.fat)
-            photo = Photos.copy(ctx, src.photoPath)
+            photo = src.photoPath // the same picture, shared (deleting one meal keeps it for the other)
         }
         copied = true
     }
 
     fun setPhoto(new: String?) {
-        if (photo != null && photo != originalPhoto) Photos.delete(ctx, photo)
+        if (photo != null && photo != originalPhoto) Photos.release(ctx, photo)
         photo = new
     }
 
@@ -273,7 +273,7 @@ fun MealEditScreen(
     }
 
     fun discard() {
-        if (photo != null && photo != originalPhoto) Photos.delete(ctx, photo)
+        if (photo != null && photo != originalPhoto) Photos.release(ctx, photo)
         onDone()
     }
     BackHandler { discard() }
@@ -319,7 +319,7 @@ fun MealEditScreen(
             },
         )
         val id = if (m.id == 0L) dao.insert(m) else m.id.also { dao.update(m) }
-        if (originalPhoto != null && originalPhoto != photo) Photos.delete(ctx, originalPhoto)
+        if (originalPhoto != null && originalPhoto != photo) Photos.release(ctx, originalPhoto)
         if (needsAi) Jobs.analyze(ctx, id)
         val app = ctx.applicationContext
         Graph.appScope.launch { Notifier.checkMilestones(app) }
@@ -336,11 +336,11 @@ fun MealEditScreen(
         )
         val menuDao = Graph.db.menu()
         val existing = menuDao.byName(title)
-        // the menu keeps its own copy of the photo, so deleting the meal never breaks the menu
-        val menuPhoto = Photos.copy(ctx, photo) ?: existing?.photoPath
-        if (menuPhoto != existing?.photoPath) Photos.delete(ctx, existing?.photoPath)
+        // the menu shows the same photo file as the meal (shared, not copied)
+        val menuPhoto = photo ?: existing?.photoPath
         if (existing != null) {
             menuDao.update(item.copy(id = existing.id, createdAt = existing.createdAt, photoPath = menuPhoto))
+            if (existing.photoPath != menuPhoto) Photos.release(ctx, existing.photoPath)
         } else {
             menuDao.insert(item.copy(photoPath = menuPhoto))
         }
@@ -356,6 +356,7 @@ fun MealEditScreen(
             adding = menuAdds,
             onPick = { item ->
                 val x = Portion.of(item)
+                if (photo == null && item.photoPath != null) photo = item.photoPath // same picture as the menu
                 if (menuAdds) {
                     addPortion(x); menuMsg = "➕ Added \"${item.name}\" to this meal"
                 } else {
@@ -363,7 +364,7 @@ fun MealEditScreen(
                 }
                 showMenu = false
             },
-            onDelete = { item -> scope.launch { Graph.db.menu().delete(item); Photos.delete(ctx, item.photoPath) } },
+            onDelete = { item -> scope.launch { Graph.db.menu().delete(item); Photos.release(ctx, item.photoPath) } },
             onBack = { showMenu = false },
         )
         return
@@ -617,8 +618,8 @@ fun MealEditScreen(
                 TextButton(onClick = {
                     scope.launch {
                         original?.let { dao.delete(it) }
-                        Photos.delete(ctx, originalPhoto)
-                        if (photo != originalPhoto) Photos.delete(ctx, photo)
+                        Photos.release(ctx, originalPhoto)
+                        if (photo != originalPhoto) Photos.release(ctx, photo)
                         onDone()
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }

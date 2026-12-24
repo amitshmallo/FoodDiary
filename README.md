@@ -20,9 +20,9 @@ Five tabs: **Gallery · Training · Calendar (home, the big middle button) · We
   protein, carbs and fat; or just save and a background job asks the AI when there's internet.
   - **Nutrition follows the weight**: once a meal has a weight and calories, changing the grams rescales
     kcal and macros (hummus 200 g → 100 g halves everything). Typing a macro by hand makes that the new base.
-  - **📋 Duplicate** (on any saved meal) opens a copy with the same description, nutrition and photo,
+  - **📋 Duplicate** (on any saved meal) opens a copy with the same description, nutrition and photo (one shared file),
     set to now: change the time, or turn on Planned for a future meal.
-  - **⭐ Save to menu / 📋 From my menu**: save foods she eats often (with a copy of the photo), then add one
+  - **⭐ Save to menu / 📋 From my menu**: save foods she eats often (with the meal's photo), then add one
     from a full-screen, searchable menu. Everything stays editable; if she already typed a weight, the item
     is scaled to it.
   - **➕ Ate something else with it?**: add another menu item, or describe the extra ("hot chocolate") and
@@ -95,6 +95,12 @@ The release key lives outside the repo, in `~/FoodDiary-signing/` (`fooddiary-re
 purpose. **If you lose it, you can never ship an update to her installed app again**; she would
 have to back up, uninstall, install the new app, and restore. Copy that folder to a password
 manager or a private cloud folder.
+
+### Photos are shared
+
+A duplicated meal, a menu item and a meal picked from the menu all point to the **same** photo file
+(no copies). `Photos.release()` deletes a file only when no meal, workout or menu item uses it any more,
+so never delete a photo file directly.
 
 ### Changing the database
 

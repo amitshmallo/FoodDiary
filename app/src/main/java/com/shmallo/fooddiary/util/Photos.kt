@@ -7,7 +7,9 @@ import android.graphics.Matrix
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import com.shmallo.fooddiary.Graph
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -78,16 +80,16 @@ object Photos {
         name
     }
 
-    /** Copies a stored photo to a new file (so a duplicated meal owns its own photo). Null if there's nothing to copy. */
-    suspend fun copy(ctx: Context, name: String?): String? = withContext(Dispatchers.IO) {
-        val src = fileOrNull(ctx, name)?.takeIf { it.exists() } ?: return@withContext null
-        val out = "${UUID.randomUUID()}.jpg"
-        src.copyTo(file(ctx, out))
-        out
-    }
-
-    fun delete(ctx: Context, name: String?) {
-        if (name != null && isSafeName(name)) file(ctx, name).delete()
+    /**
+     * A photo can be shown by several entries (a meal, its duplicate, a menu item), so this deletes the file
+     * only when no meal, workout or menu item uses it any more. Call it after the database change.
+     */
+    fun release(ctx: Context, name: String?) {
+        if (name == null || !isSafeName(name)) return
+        val app = ctx.applicationContext
+        Graph.appScope.launch(Dispatchers.IO) {
+            if (Graph.db.menu().photoUses(name) == 0) file(app, name).delete()
+        }
     }
 
     fun clearCaptureCache(ctx: Context) {

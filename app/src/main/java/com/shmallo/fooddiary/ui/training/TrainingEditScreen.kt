@@ -132,7 +132,7 @@ fun TrainingEditScreen(trainingId: Long, epochDay: Long, onDone: () -> Unit) {
     }
 
     fun setPhoto(new: String?) {
-        if (photo != null && photo != originalPhoto) Photos.delete(ctx, photo)
+        if (photo != null && photo != originalPhoto) Photos.release(ctx, photo)
         photo = new
     }
 
@@ -162,7 +162,7 @@ fun TrainingEditScreen(trainingId: Long, epochDay: Long, onDone: () -> Unit) {
     }
 
     fun discard() {
-        if (photo != null && photo != originalPhoto) Photos.delete(ctx, photo)
+        if (photo != null && photo != originalPhoto) Photos.release(ctx, photo)
         onDone()
     }
     BackHandler { discard() }
@@ -179,7 +179,7 @@ fun TrainingEditScreen(trainingId: Long, epochDay: Long, onDone: () -> Unit) {
             note = note.trim(),
         )
         if (t.id == 0L) dao.insert(t) else dao.update(t)
-        if (originalPhoto != null && originalPhoto != photo) Photos.delete(ctx, originalPhoto)
+        if (originalPhoto != null && originalPhoto != photo) Photos.release(ctx, originalPhoto)
         val app = ctx.applicationContext
         Graph.appScope.launch { Notifier.checkMilestones(app) }
         onDone()
@@ -343,8 +343,8 @@ fun TrainingEditScreen(trainingId: Long, epochDay: Long, onDone: () -> Unit) {
                 TextButton(onClick = {
                     scope.launch {
                         original?.let { dao.delete(it) }
-                        Photos.delete(ctx, originalPhoto)
-                        if (photo != originalPhoto) Photos.delete(ctx, photo)
+                        Photos.release(ctx, originalPhoto)
+                        if (photo != originalPhoto) Photos.release(ctx, photo)
                         onDone()
                     }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }

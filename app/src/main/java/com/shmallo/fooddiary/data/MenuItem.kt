@@ -48,6 +48,14 @@ interface MenuDao {
     @Delete
     suspend fun delete(item: MenuItem)
 
+    /** How many meals, workouts and menu items show this photo. Photos are shared, so delete one only at 0. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM meals WHERE photoPath = :name) + " +
+            "(SELECT COUNT(*) FROM trainings WHERE photoPath = :name) + " +
+            "(SELECT COUNT(*) FROM menu_items WHERE photoPath = :name)",
+    )
+    suspend fun photoUses(name: String): Int
+
     @Query("DELETE FROM menu_items")
     suspend fun deleteAll()
 }
